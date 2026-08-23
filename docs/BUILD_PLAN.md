@@ -44,9 +44,10 @@ One task = one connector. Do not start the next until the current one's tests pa
   - Extract channel metadata alongside event data
   - Test cases: happy path, missing channel metadata block
   - Note: 11 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `col_index` dict. Channel metadata block parsed via `## Channels` marker + `Channel: <name>` + indented attribute lines. Footer detection same as HPLC. Sample FCS 2.0 files (data1.fcs, 3FITC_4PE_004.fcs) downloaded to `data/raw/flow_cytometry/` for reference.
-- [ ] `1.4` `connectors/qpcr/` — parser for qPCR CSV output
+- [x] `1.4` `connectors/qpcr/` — parser for qPCR CSV output
   - Extract: sample ID, Ct value, target, run metadata
   - Test cases: happy path, no-amplification (null Ct) rows, plate-layout mismatch
+  - Note: 13 tests, 97% coverage, mypy strict + ruff clean. Null Ct (no amplification) stored as null float. Plate-layout mismatch (empty well_position with present sample_id) flagged in dead-letter but record still emitted. run_date falls back to timestamp date, then file mtime.
 
 **Acceptance criteria per connector:** ≥85% test coverage, mypy strict clean,
 docstring states exact input assumptions, malformed-input behavior verified
