@@ -4,13 +4,13 @@
 Complete multi-instrument ingestion pipeline per `docs/BUILD_PLAN.md`. Stage 0 done. Stage 1 in progress.
 
 ## Current Task
-Task 1.3 complete and committed. Next: task `1.4` `connectors/qpcr/` — qPCR CSV parser.
+Task 1.4 complete and committed. All Stage 1 connectors (1.1–1.4) done. Next: Stage 2 — Harmonized Schema.
 
 ## Environment
 - Repo: `/home/storage/jonaid/projects/multi-instrument_raw_data`
 - Python 3.11 venv: `/home/storage/jonaid/build-tmp/opencode/venv311/` (dev box is 3.12; pyproject pins `>=3.11,<3.12`)
 - pre-commit 4.6.2; detect-secrets 1.5.0
-- Git: `main` branch, latest commit `ed668cb` (flow cytometry parser)
+- Git: `main` branch, latest commit `94833ed` (qPCR parser)
 
 ## Completed
 - **0.1–0.7**: Repo skeleton, docker-compose (Postgres 16), pyproject.toml (pinned deps, mypy strict, ruff, pytest cov fail_under=85), pre-commit hooks, .env.example, CI workflow (3 jobs), ADR 0001 (immutable additive-only schema versioning). All checked off in BUILD_PLAN.md.
@@ -33,6 +33,12 @@ Task 1.3 complete and committed. Next: task `1.4` `connectors/qpcr/` — qPCR CS
   - All green: 11/11 tests, 94% coverage, mypy strict clean, ruff clean.
   - Commit: `ed668cb`.
   - Sample FCS 2.0 files downloaded to `data/raw/flow_cytometry/`: `data1.fcs` (216 KB), `3FITC_4PE_004.fcs` (758 KB) from FlowIO GitHub repo.
+- **1.4 (committed)**:
+  - `connectors/qpcr/parser.py` — `parse_qpcr_csv()`, `ParseResult`, `DeadLetter` dataclasses, `_cell_str()`, `_parse_ct()` (empty→None for no amplification), `_parse_timestamp()`, `_transform_version()`, `_ingested_at()`. Null Ct stored as null float. Plate-layout mismatch (empty well_position with present sample_id) flagged in dead-letter but record still emitted. run_date fallback chain: column → timestamp date → file mtime.
+  - `connectors/qpcr/schema_map.py` — `REQUIRED_COLUMNS` frozenset `{"sample_id", "ct", "target"}`, `FIELD_MAP` (ct→ct_value), `DEFAULTS` (operator/method/instrument).
+  - `tests/connectors/qpcr/test_parser.py` — 13 tests: happy path, null Ct (no amplification), missing sample_id, missing target, non-numeric Ct, plate-layout mismatch, empty file, header-only, missing required column, file not found, defaults when optional columns absent, run_date from timestamp, transform_version from env.
+  - All green: 13/13 tests, 97% coverage, mypy strict clean, ruff clean.
+  - Commit: `94833ed`.
 
 ## Key Decisions / Gotchas
 - Polars reads empty CSV fields as `None`, not `""` → `_cell_str()` normalizes before validation.
@@ -49,7 +55,7 @@ Task 1.3 complete and committed. Next: task `1.4` `connectors/qpcr/` — qPCR CS
 - SearXNG search service is down; direct GitHub webfetch for FCS standard repo failed (404s). FlowIO repo (`whitews/FlowIO`) worked for sample FCS files.
 
 ## Next Steps
-1. Task `1.4`: `connectors/qpcr/` — qPCR CSV (sample ID, Ct, target, run metadata; null Ct rows; plate-layout mismatch).
+1. Stage 2 — Harmonized Schema: `schema/harmonized_record_v1.json` (JSON Schema for all four connectors).
 2. Consider whether downloaded FCS binary files should be used as integration test fixtures (they are binary FCS format, not the text export format the parser handles).
 
 ## Relevant Files
@@ -64,7 +70,10 @@ Task 1.3 complete and committed. Next: task `1.4` `connectors/qpcr/` — qPCR CS
 - `tests/connectors/flow_cytometry/test_parser.py` — 11 tests (committed)
 - `data/raw/flow_cytometry/data1.fcs` — sample FCS 2.0 file (216 KB)
 - `data/raw/flow_cytometry/3FITC_4PE_004.fcs` — sample FCS 2.0 file (758 KB)
-- `docs/BUILD_PLAN.md` — tasks 1.1, 1.2, 1.3 checked off (committed)
+- `connectors/qpcr/parser.py` — qPCR CSV parser (committed)
+- `connectors/qpcr/schema_map.py` — qPCR field mapping + defaults (committed)
+- `tests/connectors/qpcr/test_parser.py` — 13 tests (committed)
+- `docs/BUILD_PLAN.md` — tasks 1.1, 1.2, 1.3, 1.4 checked off (committed)
 - `docs/adr/0001-record-schema-versioning.md` — ADR (committed)
 - `pyproject.toml` — pinned deps, ruff/mypy/pytest config
 - `.pre-commit-config.yaml` — pre-commit hooks (mypy/pytest point at 3.11 venv)
