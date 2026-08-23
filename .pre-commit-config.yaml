@@ -41,11 +41,15 @@ repos:
         require_serial: true
 
       # No-secrets check: detect committed credentials and high-entropy strings.
-      # .secrets.baseline is committed; regenerate after a confirmed false
-      # positive with: detect-secrets audit .secrets.baseline
+      # Uses `audit` (read-only) instead of `scan --baseline` which rewrites the
+      # baseline file in-place (adds generated_at, re-sorts keys) and causes
+      # pre-commit to report a file modification.
+      # Regenerate the baseline after a confirmed false positive with:
+      #   detect-secrets scan --baseline .secrets.baseline
+      #   detect-secrets audit .secrets.baseline
       - id: no-secrets
         name: no-secrets (detect-secrets)
-        entry: detect-secrets scan --baseline .secrets.baseline
+        entry: detect-secrets audit .secrets.baseline --stats
         language: system
         pass_filenames: false
         require_serial: true
