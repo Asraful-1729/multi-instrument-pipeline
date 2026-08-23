@@ -16,8 +16,8 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done (with note)
 - [x] `0.4` Pre-commit hooks: ruff, mypy, pytest (fast subset), no-secrets check — ruff check+format, mypy strict, pytest fast subset (`-m "not integration"`), no-secrets via `detect-secrets audit --stats` (read-only, avoids baseline mutation); `pre-commit run --all-files` passes
 - [x] `0.5` `.env.example` documenting every required env var (no real values) — `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `DATABASE_URL`, `RAW_DATA_DIR`, `TRANSFORM_VERSION`; placeholder allowlisted in `.secrets.baseline`
 - [x] `0.6` CI workflow (GitHub Actions): lint → typecheck → test → coverage gate — three jobs (lint, typecheck, test+Postgres service); coverage via `pytest --cov` + codecov upload
-- [ ] `0.7` `docs/adr/0001-record-schema-versioning.md` — ADR explaining why
-      schema versions are immutable and additive-only
+- [x] `0.7` `docs/adr/0001-record-schema-versioning.md` — ADR explaining why
+      schema versions are immutable and additive-only — immutable + additive-only policy; `transform_version` on every record enables lineage and migration; breaking changes require new version + re-harmonization from raw
 
 **Acceptance criteria:** `docker compose up` brings up Postgres cleanly;
 `pre-commit run --all-files` passes on an empty repo; CI runs green on a
@@ -139,3 +139,4 @@ next stage needs to know)_
 
 - 0.1–0.3 (2026-08-23): scaffolding only, no connector/pipeline code. Assumptions: Postgres creds via `.env` (`.env.example` provided, `.env` gitignored); package layout uses `__init__.py` files so `mypy --strict` and `pytest` resolve imports without a venv; `psycopg[binary]` pinned for local dev (swap to plain `psycopg` + libpq in CI if needed). Stage 1 note: `pyproject.toml` pins python `>=3.11,<3.12` — dev box has 3.12, so run checks via a 3.11 venv or `uv` before treating tool output as final.
 - 0.4–0.6 (2026-08-23): pre-commit hooks (ruff, mypy strict, pytest fast, no-secrets), `.env.example`, GitHub Actions CI (lint/typecheck/test+Postgres). Note: `detect-secrets scan --baseline` mutates the baseline file (adds `generated_at`), so the no-secrets hook uses `detect-secrets audit --stats` (read-only) instead. CI uses Python 3.11 to match the `pyproject.toml` pin.
+- 0.7 (2026-08-23): ADR 0001 — schema versions are immutable and additive-only. `transform_version` on every record enables lineage. Breaking changes require a new version file + re-harmonization from raw; old versions are never deleted.
