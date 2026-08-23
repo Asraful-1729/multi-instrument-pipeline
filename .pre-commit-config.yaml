@@ -1,0 +1,51 @@
+# Stage 0 task 0.4 — pre-commit hooks.
+# Run once after clone:  pre-commit install
+# Manual full run:       pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Must match the ruff pin in pyproject.toml
+    rev: v0.12.7
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      # mypy strict over the source packages (config in pyproject.toml).
+      # `language: system` uses the repo venv's mypy — keep the venv active.
+      - id: mypy-strict
+        name: mypy (strict)
+        entry: mypy --strict --config-file pyproject.toml connectors pipeline analysis
+        language: system
+        pass_filenames: false
+        require_serial: true
+
+      # Fast test subset: unit tests only, no coverage gate (that's CI's job).
+      # Integration tests (live Postgres) are excluded via the `integration` marker.
+      - id: pytest-fast
+        name: pytest (fast subset)
+        entry: pytest -m "not integration" -q
+        language: system
+        pass_filenames: false
+        require_serial: true
+
+      # No-secrets check: detect committed credentials and high-entropy strings.
+      # .secrets.baseline is committed; regenerate after a confirmed false
+      # positive with: detect-secrets audit .secrets.baseline
+      - id: no-secrets
+        name: no-secrets (detect-secrets)
+        entry: detect-secrets scan --baseline .secrets.baseline
+        language: system
+        pass_filenames: false
+        require_serial: true

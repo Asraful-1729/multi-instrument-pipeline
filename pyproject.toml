@@ -1,0 +1,97 @@
+[project]
+name = "multi-instrument-pipeline"
+version = "0.1.0"
+description = "Multi-instrument ingestion and harmonization pipeline"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "polars==1.30.0",
+    "psycopg==3.2.9",
+    "psycopg[binary]==3.2.9",
+    "pydantic-settings==2.9.1",
+    "structlog==25.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==8.4.1",
+    "pytest-cov==7.0.0",
+    "ruff==0.12.7",
+    "mypy==1.18.2",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["connectors*", "pipeline*", "analysis*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["connectors", "pipeline", "analysis", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "TID", # flake8-tidy-imports
+    "RUF", # ruff-specific
+]
+ignore = ["E501"] # line length handled by formatter
+
+[tool.ruff.lint.isort]
+known-first-party = ["connectors", "pipeline", "analysis"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+warn_unused_ignores = true
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_return_any = true
+warn_redundant_casts = true
+warn_no_return = true
+show_error_codes = true
+pretty = true
+packages = ["connectors", "pipeline", "analysis"]
+
+[[tool.mypy.overrides]]
+module = ["polars.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+]
+markers = [
+    "integration: marks tests that require live infrastructure (deselect with '-m \"not integration\"')",
+]
+
+[tool.coverage.run]
+source = ["connectors", "pipeline", "analysis"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
