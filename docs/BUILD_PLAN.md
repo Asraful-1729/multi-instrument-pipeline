@@ -40,9 +40,10 @@ One task = one connector. Do not start the next until the current one's tests pa
   - Handle vendor-specific header/footer noise before the data table
   - Test cases: happy path, truncated report, unexpected column order
   - Note: 9 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `_find_table_header()` returning `(index, tokens)` tuple and `col_index` dict. Footer lines (non-numeric) silently skipped via `_is_numeric()` heuristic. Truncated report (header, zero data rows) yields a single dead-letter sentinel.
-- [ ] `1.3` `connectors/flow_cytometry/` — parser for FCS-style export
+- [x] `1.3` `connectors/flow_cytometry/` — parser for FCS-style export
   - Extract channel metadata alongside event data
   - Test cases: happy path, missing channel metadata block
+  - Note: 11 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `col_index` dict. Channel metadata block parsed via `## Channels` marker + `Channel: <name>` + indented attribute lines. Footer detection same as HPLC. Sample FCS 2.0 files (data1.fcs, 3FITC_4PE_004.fcs) downloaded to `data/raw/flow_cytometry/` for reference.
 - [ ] `1.4` `connectors/qpcr/` — parser for qPCR CSV output
   - Extract: sample ID, Ct value, target, run metadata
   - Test cases: happy path, no-amplification (null Ct) rows, plate-layout mismatch
