@@ -36,9 +36,10 @@ One task = one connector. Do not start the next until the current one's tests pa
   - Test cases: happy path, missing operator field, malformed timestamp,
     empty file, duplicate well IDs
   - Note: 10 tests, 100% coverage, mypy strict + ruff clean. Polars reads empty CSV fields as `None` (not `""`), handled via `_cell_str()` helper. `schema_map.py` defines `DEFAULTS` and `FIELD_MAP`; parser uses `DEFAULTS` for operator/method/instrument fallbacks.
-- [ ] `1.2` `connectors/hplc/` — parser for HPLC report file
+- [x] `1.2` `connectors/hplc/` — parser for HPLC report file
   - Handle vendor-specific header/footer noise before the data table
   - Test cases: happy path, truncated report, unexpected column order
+  - Note: 9 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `_find_table_header()` returning `(index, tokens)` tuple and `col_index` dict. Footer lines (non-numeric) silently skipped via `_is_numeric()` heuristic. Truncated report (header, zero data rows) yields a single dead-letter sentinel.
 - [ ] `1.3` `connectors/flow_cytometry/` — parser for FCS-style export
   - Extract channel metadata alongside event data
   - Test cases: happy path, missing channel metadata block
