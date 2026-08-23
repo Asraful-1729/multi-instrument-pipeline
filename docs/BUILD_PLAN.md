@@ -29,12 +29,13 @@ trivial commit.
 **Goal:** parse 4 structurally different raw formats into one documented schema.
 One task = one connector. Do not start the next until the current one's tests pass.
 
-- [ ] `1.1` `connectors/plate_reader/` — parser for CSV export
+- [x] `1.1` `connectors/plate_reader/` — parser for CSV export
   - Input: sample plate-reader CSV (well ID, absorbance, wavelength, timestamp)
   - Extract: instrument, run_date, operator (if present), method
   - Malformed row → dead-letter, not a crash
   - Test cases: happy path, missing operator field, malformed timestamp,
     empty file, duplicate well IDs
+  - Note: 10 tests, 100% coverage, mypy strict + ruff clean. Polars reads empty CSV fields as `None` (not `""`), handled via `_cell_str()` helper. `schema_map.py` defines `DEFAULTS` and `FIELD_MAP`; parser uses `DEFAULTS` for operator/method/instrument fallbacks.
 - [ ] `1.2` `connectors/hplc/` — parser for HPLC report file
   - Handle vendor-specific header/footer noise before the data table
   - Test cases: happy path, truncated report, unexpected column order
