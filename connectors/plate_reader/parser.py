@@ -31,14 +31,18 @@ Fields extracted:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 import polars as pl
 
 from connectors.plate_reader.schema_map import DEFAULTS
+
+TRANSFORM_VERSION_ENV: Final[str] = "TRANSFORM_VERSION"
+DEFAULT_TRANSFORM_VERSION: Final[str] = "1"
 
 REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset(
     {"well_id", "absorbance", "wavelength", "timestamp"}
@@ -84,6 +88,16 @@ def _cell_str(value: object) -> str:
     return str(value).strip()
 
 
+def _transform_version() -> str:
+    """Read TRANSFORM_VERSION from the environment, defaulting to "1"."""
+    return os.environ.get(TRANSFORM_VERSION_ENV, DEFAULT_TRANSFORM_VERSION)
+
+
+def _ingested_at() -> str:
+    """Return the current UTC timestamp in ISO 8601 format."""
+    return datetime.now(UTC).isoformat()
+
+
 def parse_plate_reader_csv(path: Path) -> ParseResult:
     """Parse a plate-reader CSV file into harmonized records.
 
@@ -113,6 +127,8 @@ def parse_plate_reader_csv(path: Path) -> ParseResult:
     records: list[dict[str, object]] = []
     dead_letters: list[DeadLetter] = []
     seen_well_ids: dict[str, int] = {}
+    transform_version = _transform_version()
+    ingested_at = _ingested_at()
 
     for row_num, row in enumerate(df.iter_rows(named=True), start=2):
         raw_row = {k: _cell_str(v) for k, v in row.items()}
@@ -176,6 +192,8 @@ def parse_plate_reader_csv(path: Path) -> ParseResult:
                 "wavelength": wavelength,
                 "timestamp": timestamp_raw,
                 "source_file": str(path),
+                "transform_version": transform_version,
+                "ingested_at": ingested_at,
             }
         )
 
@@ -193,6 +211,8 @@ def parse_plate_reader_csv(path: Path) -> ParseResult:
                 "wavelength": pl.Series([], dtype=pl.Float64),
                 "timestamp": pl.Series([], dtype=pl.Utf8),
                 "source_file": pl.Series([], dtype=pl.Utf8),
+                "transform_version": pl.Series([], dtype=pl.Utf8),
+                "ingested_at": pl.Series([], dtype=pl.Utf8),
             }
         )
 

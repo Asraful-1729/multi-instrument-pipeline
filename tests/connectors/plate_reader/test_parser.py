@@ -92,6 +92,8 @@ def test_happy_path(happy_path_csv: Path) -> None:
     assert row["instrument"] == "plate_reader"
     assert row["run_date"] == "2026-08-23"
     assert row["source_file"] == str(happy_path_csv)
+    assert row["transform_version"] == "1"
+    assert row["ingested_at"]
 
 
 def test_missing_operator_defaults_to_unknown(missing_operator_csv: Path) -> None:
