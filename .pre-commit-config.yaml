@@ -23,19 +23,21 @@ repos:
   - repo: local
     hooks:
       # mypy strict over the source packages (config in pyproject.toml).
-      # `language: system` uses the repo venv's mypy — keep the venv active.
+      # Uses the 3.11 venv explicitly because the system python is 3.12 and
+      # numpy stubs use 3.12+ syntax that mypy-on-3.12 rejects.
       - id: mypy-strict
         name: mypy (strict)
-        entry: mypy --strict --config-file pyproject.toml connectors pipeline analysis
+        entry: /home/storage/jonaid/build-tmp/opencode/venv311/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis
         language: system
         pass_filenames: false
         require_serial: true
 
       # Fast test subset: unit tests only, no coverage gate (that's CI's job).
       # Integration tests (live Postgres) are excluded via the `integration` marker.
+      # Uses the 3.11 venv to match the pyproject.toml python pin.
       - id: pytest-fast
         name: pytest (fast subset)
-        entry: pytest -m "not integration" -q
+        entry: /home/storage/jonaid/build-tmp/opencode/venv311/bin/pytest -m "not integration" -q
         language: system
         pass_filenames: false
         require_serial: true
