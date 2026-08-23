@@ -4,13 +4,13 @@
 Complete multi-instrument ingestion pipeline per `docs/BUILD_PLAN.md`. Stage 0 done. Stage 1 in progress.
 
 ## Current Task
-Task 1.2 complete and committed. Next: task `1.3` `connectors/flow_cytometry/` — FCS-style export parser.
+Task 1.3 complete and committed. Next: task `1.4` `connectors/qpcr/` — qPCR CSV parser.
 
 ## Environment
 - Repo: `/home/storage/jonaid/projects/multi-instrument_raw_data`
 - Python 3.11 venv: `/home/storage/jonaid/build-tmp/opencode/venv311/` (dev box is 3.12; pyproject pins `>=3.11,<3.12`)
 - pre-commit 4.6.2; detect-secrets 1.5.0
-- Git: `main` branch, latest commit `b0fb74c` (HPLC parser)
+- Git: `main` branch, latest commit `ed668cb` (flow cytometry parser)
 
 ## Completed
 - **0.1–0.7**: Repo skeleton, docker-compose (Postgres 16), pyproject.toml (pinned deps, mypy strict, ruff, pytest cov fail_under=85), pre-commit hooks, .env.example, CI workflow (3 jobs), ADR 0001 (immutable additive-only schema versioning). All checked off in BUILD_PLAN.md.
@@ -26,6 +26,13 @@ Task 1.2 complete and committed. Next: task `1.3` `connectors/flow_cytometry/` �
   - `tests/connectors/hplc/test_parser.py` — 9 tests: happy path, truncated report, unexpected column order, malformed rows→dead-letter, empty file, no header, missing file, missing metadata→defaults, non-numeric data field→dead-letter.
   - All green: 9/9 tests, 94% coverage, mypy strict clean, ruff clean.
   - Commit: `b0fb74c`.
+- **1.3 (committed)**:
+  - `connectors/flow_cytometry/parser.py` — `parse_flow_cytometry_export()`, `ParseResult` (records, dead_letters, channels, source_file), `DeadLetter` dataclasses, `_extract_metadata()`, `_parse_channels()` (## Channels marker + Channel: <name> + indented attribute lines), `_find_table_header()`, `_parse_float()`, `_is_numeric()`. Column-order-agnostic via `col_index` dict. Footer detection same as HPLC.
+  - `connectors/flow_cytometry/schema_map.py` — `REQUIRED_COLUMNS` frozenset `{"Event", "FSC-A", "SSC-A", "FITC-A"}`, `FIELD_MAP` (Event→event_number, FSC-A→fsc_a, SSC-A→ssc_a, FITC-A→fitc_a), `DEFAULTS` (operator/method/instrument).
+  - `tests/connectors/flow_cytometry/test_parser.py` — 11 tests: happy path, channel metadata extracted, missing channel block, truncated export, malformed rows→dead-letter, unexpected column order, empty file, no header, missing file, missing metadata→defaults, non-numeric data field→dead-letter.
+  - All green: 11/11 tests, 94% coverage, mypy strict clean, ruff clean.
+  - Commit: `ed668cb`.
+  - Sample FCS 2.0 files downloaded to `data/raw/flow_cytometry/`: `data1.fcs` (216 KB), `3FITC_4PE_004.fcs` (758 KB) from FlowIO GitHub repo.
 
 ## Key Decisions / Gotchas
 - Polars reads empty CSV fields as `None`, not `""` → `_cell_str()` normalizes before validation.
@@ -36,12 +43,14 @@ Task 1.2 complete and committed. Next: task `1.3` `connectors/flow_cytometry/` �
 - Pre-commit mypy/pytest hooks point at the 3.11 venv explicitly (system python is 3.12, numpy stubs use 3.12+ syntax).
 - `transform_version` read from `TRANSFORM_VERSION` env var, defaults to `"1"`.
 - `ingested_at` is UTC ISO 8601 at parse time.
-- HPLC footer detection: `_is_numeric()` heuristic — a line with < max_col-1 numeric tokens is vendor footer, silently skipped. This avoids dead-lettering "Total: 3 peaks" / "End of Report".
-- HPLC parser is column-order-agnostic: `_find_table_header()` returns `(index, tokens)` tuple; parser builds `col_index` dict mapping column names to positions.
+- HPLC/Flow footer detection: `_is_numeric()` heuristic — a line with < max_col-1 numeric tokens is vendor footer, silently skipped.
+- HPLC/Flow parsers are column-order-agnostic: `_find_table_header()` returns `(index, tokens)` tuple; parser builds `col_index` dict.
+- Flow cytometry channel metadata: `## Channels` marker block with `Channel: <name>` lines and indented `<key>: <value>` attribute lines.
+- SearXNG search service is down; direct GitHub webfetch for FCS standard repo failed (404s). FlowIO repo (`whitews/FlowIO`) worked for sample FCS files.
 
 ## Next Steps
-1. Task `1.3`: `connectors/flow_cytometry/` — FCS-style export (channel metadata + event data).
-2. Task `1.4`: `connectors/qpcr/` — qPCR CSV (sample ID, Ct, target, run metadata; null Ct rows).
+1. Task `1.4`: `connectors/qpcr/` — qPCR CSV (sample ID, Ct, target, run metadata; null Ct rows; plate-layout mismatch).
+2. Consider whether downloaded FCS binary files should be used as integration test fixtures (they are binary FCS format, not the text export format the parser handles).
 
 ## Relevant Files
 - `connectors/plate_reader/parser.py` — CSV parser (committed)
@@ -50,7 +59,12 @@ Task 1.2 complete and committed. Next: task `1.3` `connectors/flow_cytometry/` �
 - `connectors/hplc/parser.py` — HPLC parser (committed)
 - `connectors/hplc/schema_map.py` — HPLC field mapping + defaults (committed)
 - `tests/connectors/hplc/test_parser.py` — 9 tests (committed)
-- `docs/BUILD_PLAN.md` — tasks 1.1, 1.2 checked off (committed)
+- `connectors/flow_cytometry/parser.py` — FCS-style parser (committed)
+- `connectors/flow_cytometry/schema_map.py` — FCS field mapping + defaults (committed)
+- `tests/connectors/flow_cytometry/test_parser.py` — 11 tests (committed)
+- `data/raw/flow_cytometry/data1.fcs` — sample FCS 2.0 file (216 KB)
+- `data/raw/flow_cytometry/3FITC_4PE_004.fcs` — sample FCS 2.0 file (758 KB)
+- `docs/BUILD_PLAN.md` — tasks 1.1, 1.2, 1.3 checked off (committed)
 - `docs/adr/0001-record-schema-versioning.md` — ADR (committed)
 - `pyproject.toml` — pinned deps, ruff/mypy/pytest config
 - `.pre-commit-config.yaml` — pre-commit hooks (mypy/pytest point at 3.11 venv)
