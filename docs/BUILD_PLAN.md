@@ -1,139 +1,314 @@
 # BUILD_PLAN.md — Multi-Instrument Ingestion & Harmonization Pipeline
 
-Read only the stage/task you're told to work on. Do not load the whole file
-into a build session unless explicitly asked to plan.
+**Build agent: Claude Code.** This plan previously targeted a 32k-context local
+model (opencode + llama.cpp); that setup has been removed (`opencode.json`
+deleted, pre-commit now uses a repo-local `.venv`). Claude Code's context
+budget is much larger, so the old "never read anything beyond your one task"
+rule is gone. What's kept, because it produces a clean and reviewable history
+— itself part of what a client-facing portfolio repo is selling — is the
+discipline: **one task, one commit, checkbox + note on completion**, and no
+silent restructuring of `AGENTS.md`'s directory contract. Read the whole file
+when planning; scope each individual commit to the task at hand.
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done (with note)
 
 ---
 
-## Stage 0 — Repo & Infra Scaffolding
-**Goal:** a clean, reproducible foundation before any pipeline code is written.
+## What "industrial grade" means for this repo
 
-- [x] `0.1` Repo skeleton per AGENTS.md directory structure — created all dirs from AGENTS.md incl. `data/raw/` (gitignored, `.gitkeep` tracked) and `__init__.py` in each package; verified by `tests/test_scaffold.py`
-- [x] `0.2` `docker-compose.yml` — Postgres 16 service, healthcheck, named volume — `pg_isready` healthcheck, `pgdata` named volume, creds from `.env` (`POSTGRES_PASSWORD` required, fails fast if unset); `docker compose config` validates
-- [x] `0.3` `pyproject.toml` — pinned deps, ruff + mypy strict config, pytest config — all deps pinned to exact versions; mypy `strict = true` passes on empty packages; ruff + pytest + coverage (fail_under=85) configured; `pytest --cov` green (2 passed)
-- [x] `0.4` Pre-commit hooks: ruff, mypy, pytest (fast subset), no-secrets check — ruff check+format, mypy strict, pytest fast subset (`-m "not integration"`), no-secrets via `detect-secrets audit --stats` (read-only, avoids baseline mutation); `pre-commit run --all-files` passes
-- [x] `0.5` `.env.example` documenting every required env var (no real values) — `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `DATABASE_URL`, `RAW_DATA_DIR`, `TRANSFORM_VERSION`; placeholder allowlisted in `.secrets.baseline`
-- [x] `0.6` CI workflow (GitHub Actions): lint → typecheck → test → coverage gate — three jobs (lint, typecheck, test+Postgres service); coverage via `pytest --cov` + codecov upload
-- [x] `0.7` `docs/adr/0001-record-schema-versioning.md` — ADR explaining why
-      schema versions are immutable and additive-only — immutable + additive-only policy; `transform_version` on every record enables lineage and migration; breaking changes require new version + re-harmonization from raw
+A prospective client (or a technical reviewer standing in for one) should be
+able to clone this repo and, in one command, watch four structurally
+different instrument export formats become one queryable, lineage-tracked,
+idempotent dataset — with every failure mode (malformed row, missing file,
+mismatched join key, re-run of the same input) handled visibly instead of
+silently. Concretely, before `v1.0.0` is tagged, all of the following must be
+true simultaneously, not just true for the stage that introduced them:
 
-**Acceptance criteria:** `docker compose up` brings up Postgres cleanly;
-`pre-commit run --all-files` passes on an empty repo; CI runs green on a
-trivial commit.
+- `pre-commit run --all-files` and the full CI workflow are green on `main`.
+- `pytest --cov` holds ≥85% branch coverage on `connectors/`, `pipeline/`,
+  `analysis/`.
+- No hardcoded absolute paths, credentials, or machine-specific state
+  anywhere in a tracked file (this was violated once already — see `0.9`).
+- Every non-obvious decision has an ADR or a `docs/schema_decisions.md`
+  entry; nothing is "just how the code happens to work."
+- Every harmonized record traces back to an exact source file, row, and
+  schema version. Every malformed record is dead-lettered with a reason,
+  never dropped, never a crash.
+- Re-running ingestion on the same input is a no-op (no duplicate rows).
+- A single documented command (`make demo` — added in Stage 6) runs the
+  entire pipeline end-to-end against bundled synthetic sample data, no real
+  or proprietary instrument files required.
 
 ---
 
-## Stage 1 — Instrument Connectors
-**Goal:** parse 4 structurally different raw formats into one documented schema.
-One task = one connector. Do not start the next until the current one's tests pass.
+## Stage 0 — Repo & Infra Scaffolding — **done**
+**Goal:** a clean, reproducible foundation before any pipeline code is written.
 
-- [x] `1.1` `connectors/plate_reader/` — parser for CSV export
-  - Input: sample plate-reader CSV (well ID, absorbance, wavelength, timestamp)
-  - Extract: instrument, run_date, operator (if present), method
-  - Malformed row → dead-letter, not a crash
-  - Test cases: happy path, missing operator field, malformed timestamp,
-    empty file, duplicate well IDs
-  - Note: 10 tests, 100% coverage, mypy strict + ruff clean. Polars reads empty CSV fields as `None` (not `""`), handled via `_cell_str()` helper. `schema_map.py` defines `DEFAULTS` and `FIELD_MAP`; parser uses `DEFAULTS` for operator/method/instrument fallbacks.
-- [x] `1.2` `connectors/hplc/` — parser for HPLC report file
-  - Handle vendor-specific header/footer noise before the data table
-  - Test cases: happy path, truncated report, unexpected column order
-  - Note: 9 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `_find_table_header()` returning `(index, tokens)` tuple and `col_index` dict. Footer lines (non-numeric) silently skipped via `_is_numeric()` heuristic. Truncated report (header, zero data rows) yields a single dead-letter sentinel.
-- [x] `1.3` `connectors/flow_cytometry/` — parser for FCS-style export
-  - Extract channel metadata alongside event data
-  - Test cases: happy path, missing channel metadata block
-  - Note: 11 tests, 94% coverage, mypy strict + ruff clean. Column-order-agnostic via `col_index` dict. Channel metadata block parsed via `## Channels` marker + `Channel: <name>` + indented attribute lines. Footer detection same as HPLC. Sample FCS 2.0 files (data1.fcs, 3FITC_4PE_004.fcs) downloaded to `data/raw/flow_cytometry/` for reference.
-- [x] `1.4` `connectors/qpcr/` — parser for qPCR CSV output
-  - Extract: sample ID, Ct value, target, run metadata
-  - Test cases: happy path, no-amplification (null Ct) rows, plate-layout mismatch
-  - Note: 13 tests, 97% coverage, mypy strict + ruff clean. Null Ct (no amplification) stored as null float. Plate-layout mismatch (empty well_position with present sample_id) flagged in dead-letter but record still emitted. run_date falls back to timestamp date, then file mtime.
+- [x] `0.1`–`0.7` — see `git log` (`e87ca34`..`5c881b2`) and working notes
+      below for full detail. Repo skeleton, `docker-compose.yml` (Postgres
+      16), `pyproject.toml` (pinned deps, mypy strict, ruff, coverage gate),
+      pre-commit hooks, `.env.example`, CI workflow, ADR 0001 (schema
+      versioning policy).
+- [x] `0.8` Fix broken dev-dependency install — `pyproject.toml` declared
+      dev tools (`pytest`, `mypy`, `ruff`, `pytest-cov`) only under
+      `[dependency-groups]`, not `[project.optional-dependencies]`. CI's
+      `pip install -e ".[dev]"` step therefore silently installed *zero* dev
+      tools (`pip` just warns `does not provide the extra 'dev'` and moves
+      on) — the `test` job would fail at `pytest: command not found` on the
+      next real CI run. Fixed by adding a matching
+      `[project.optional-dependencies].dev` (kept `[dependency-groups]` too,
+      for PEP 735-aware tooling). Verified in a scratch venv: `pip install -e
+      ".[dev]"` now installs pytest/mypy/ruff. Also ran `ruff format .` — 9
+      files had drifted from the formatter (never caught because this bug
+      meant `ruff format --check` in CI never actually ran against installed
+      tools either). Full local check now green: ruff check, ruff format
+      --check, mypy --strict, pytest --cov (45 passed, 96% coverage).
+- [x] `0.9` Remove local-model tooling — deleted `opencode.json`.
+      `.pre-commit-config.yaml`'s `mypy-strict` and `pytest-fast` hooks
+      pointed at `/home/storage/jonaid/build-tmp/opencode/venv311/...`, an
+      absolute path outside the repo, tied to one machine and one prior
+      agent's scratch directory — would break for any other clone or CI
+      runner using `language: system` hooks. Repointed both at `.venv/`
+      (repo-local, created via `python3.11 -m venv .venv && .venv/bin/pip
+      install -e ".[dev]"`); `pre-commit run --all-files` verified green
+      against it.
+
+**Acceptance criteria:** `docker compose up` brings up Postgres cleanly;
+`pre-commit run --all-files` passes from a fresh `.venv` with no
+machine-specific paths; CI runs green on a trivial commit.
+
+---
+
+## Stage 1 — Instrument Connectors — **done**
+**Goal:** parse 4 structurally different raw formats into one documented schema.
+
+- [x] `1.1` `connectors/plate_reader/` — CSV parser. 10 tests, 100% coverage.
+      Extracts: `instrument`, `run_date`, `operator`, `method`, `well_id`,
+      `absorbance`, `wavelength`, `timestamp`. No `sample_id` — plate-reader
+      exports are keyed by well, not sample (relevant for Stage 4's join).
+- [x] `1.2` `connectors/hplc/` — fixed-width report parser, column-order
+      agnostic. 9 tests, 94% coverage. Extracts: `peak_number`,
+      `retention_time`, `area`, `area_percent`, `height` + shared metadata.
+- [x] `1.3` `connectors/flow_cytometry/` — FCS-*style* (plain-text) export
+      parser + channel metadata block. 11 tests, 94% coverage. Extracts:
+      `event_number`, `fsc_a`, `ssc_a`, `fitc_a` + a `channels` list.
+      **Note:** the parser handles a plain-text FCS-style export, not the
+      binary FCS 2.0/3.0 format. The two `.fcs` binary sample files in
+      `data/raw/flow_cytometry/` are reference material only — they are not
+      read by this parser and are not exercised by any test. Before this
+      goes in front of a client, either (a) rename the connector/docs to be
+      explicit it's a *text export* format some instrument software emits
+      alongside binary FCS, or (b) add real binary FCS support. Track the
+      decision in `docs/schema_decisions.md` (Stage 2) — do not let a
+      reviewer discover the mismatch themselves.
+- [x] `1.4` `connectors/qpcr/` — CSV parser. 13 tests, 97% coverage.
+      Extracts: `sample_id`, `ct_value` (nullable — no-amplification is
+      valid, not an error), `target`, `well_position`.
+- [x] `2.2` (pulled forward) — every connector already ships an explicit
+      `schema_map.py` (`FIELD_MAP` + `DEFAULTS`), not inline dict literals.
+      Stage 2 only needs to *verify* these stay in sync with the harmonized
+      schema, not build them from scratch.
+
+**Full suite:** 45 tests, 95.67% branch coverage (96% after `0.8`'s
+formatting fix).
 
 **Acceptance criteria per connector:** ≥85% test coverage, mypy strict clean,
 docstring states exact input assumptions, malformed-input behavior verified
-by test (not just implemented).
+by test (not just implemented). All four met.
 
 ---
 
 ## Stage 2 — Harmonized Schema
-**Goal:** one schema all four connectors write into, versioned from day one.
+**Goal:** one versioned, machine-checkable contract that every connector's
+output actually satisfies — not four parsers that happen to use similar
+field names.
 
-- [ ] `2.1` `schema/harmonized_record_v1.json` — finalize after all 4 connectors
-      exist, so the schema reflects real extracted fields, not guesses
-- [ ] `2.2` `connectors/*/schema_map.py` — explicit field-mapping module per
-      connector (raw field → harmonized field), not inline dict literals
-- [ ] `2.3` `docs/schema_decisions.md` — document every non-obvious mapping
-      choice (e.g., "operator defaults to 'unknown' when absent, not null,
-      because X downstream query assumes non-null")
+- [ ] `2.1` `schema/harmonized_record_v1.json` — a JSON Schema (2020-12)
+      with:
+      - A shared **envelope**: `source_file`, `instrument`, `run_date`,
+        `operator`, `method`, `transform_version`, `ingested_at` — required,
+        matching AGENTS.md's data-integrity rules verbatim.
+      - A per-instrument **payload**, selected via `instrument` as a
+        discriminator (`oneOf` + `const` on `instrument`, or a
+        `$ref`-per-connector map — pick one, document the choice in
+        `docs/schema_decisions.md`).
+      - Explicit nullability: `ct_value` is `["number", "null"]`, not just
+        omitted-when-absent — the schema must make "no amplification is a
+        valid, distinct state" checkable, not just true in prose.
+      Note: do NOT invent fields the connectors don't emit. Base every
+      property directly on the four `schema_map.py` files.
+- [ ] `2.2` `tests/schema/test_harmonized_schema.py` — for each connector,
+      parse a representative sample file and validate the resulting record(s)
+      against `harmonized_record_v1.json` (use `jsonschema.validate`; add
+      `jsonschema` as a dependency, pinned to an exact version like every
+      other dependency in `pyproject.toml`). This is the test that actually
+      proves `2.1` describes reality, not aspiration.
+- [ ] `2.3` `tests/schema/test_schema_map_sync.py` — for each connector,
+      assert that the harmonized-field set implied by `FIELD_MAP` +
+      `DEFAULTS` + derived fields (`run_date`, `source_file`,
+      `transform_version`, `ingested_at`) equals the schema's declared
+      properties for that instrument. Prevents a connector and the schema
+      drifting apart silently after Stage 2 ships.
+- [ ] `2.4` `docs/schema_decisions.md` — one table: field | connector(s) |
+      type | default | rationale. Pull the rationale straight from the
+      `Mapping choices` docstring section already in each `schema_map.py` —
+      this task is consolidation, not invention. Must also resolve and
+      record the flow-cytometry text-vs-binary-FCS naming question flagged
+      in `1.3`, and the plate-reader-has-no-sample_id fact that Stage 4
+      needs.
 
-**Acceptance criteria:** schema validates against a sample record from every
-connector; schema doc explains every field's provenance.
+**Acceptance criteria:** a sample record from every connector validates
+against `harmonized_record_v1.json`; `test_schema_map_sync.py` passes for all
+four connectors; `docs/schema_decisions.md` explains every field's
+provenance and every deliberately-asymmetric default.
 
 ---
 
 ## Stage 3 — Load & Audit Trail
-**Goal:** harmonized data lands in a queryable store with full lineage.
+**Goal:** harmonized data lands in a queryable store with full lineage, and
+re-running ingestion is provably safe.
 
-- [ ] `3.1` `pipeline/load.py` — writes harmonized records to Postgres
-      (queryable metadata) and Parquet (bulk data), transactionally per batch
-- [ ] `3.2` Lineage table: every harmonized record row linked to
-      `source_file`, `transform_version`, `ingested_at`, `run_id`
-- [ ] `3.3` Idempotency: re-running load on the same source file does not
-      duplicate records (upsert or dedupe key on source_file + row hash)
-- [ ] `3.4` Dead-letter table for records that failed parsing/harmonization,
-      queryable, with the original raw fragment preserved
+- [ ] `3.1` `db/migrations/` — plain versioned SQL migrations (or Alembic, if
+      the added dependency is worth it for a 4-table schema — decide and
+      note why) applied via `pipeline/db.py`. Tables:
+      - `harmonized_records` (or one table per instrument, if payload shapes
+        diverge too much for one table — decide in line with `2.1`'s
+        discriminator choice) — mirrors the JSON Schema fields plus a
+        `run_id` and a `row_hash`.
+      - `ingestion_runs` — `run_id`, `source_file`, `started_at`,
+        `finished_at`, `status`, `records_loaded`, `dead_letter_count`.
+      - `dead_letters` — persisted version of each connector's in-memory
+        `DeadLetter`: `run_id`, `source_file`, `row_number`, `raw_fragment`,
+        `reason`, `detected_at`. Queryable, not just logged.
+- [ ] `3.2` `pipeline/load.py` — writes harmonized records to Postgres
+      (queryable metadata) and Parquet (bulk data) transactionally per
+      source file. One `run_id` (UUID) per invocation, propagated onto every
+      row and every log line.
+- [ ] `3.3` Idempotency: `row_hash` = a stable hash of the raw row content;
+      unique constraint on `(source_file, row_hash)`; load is an upsert
+      (`ON CONFLICT DO NOTHING` or `DO UPDATE` — pick one, document why).
+      Test: run the loader twice on the same file, assert row count is
+      identical after the second run.
+- [ ] `3.4` `pipeline/cli.py` — a real entrypoint (`python -m pipeline load
+      <path>`), not just importable functions. Every log line uses
+      `structlog` and includes `source_file` and `run_id` per AGENTS.md.
+- [ ] `3.5` Lineage query test: given a harmonized row, a documented SQL
+      query (in a test or a `docs/` snippet) traces it back to its exact
+      `source_file`, `transform_version`, and original row number.
 
 **Acceptance criteria:** re-running the loader twice on the same input
-produces no duplicates; a query can trace any harmonized row back to its
-exact source file and byte offset or row number.
+produces zero duplicate rows (proven by test, not asserted in prose); a
+query can trace any harmonized row back to its exact source file and row
+number; `dead_letters` is queryable SQL, not a Python object that vanishes
+when the process exits.
 
 ---
 
 ## Stage 4 — Cross-Instrument Analysis
-**Goal:** prove harmonization enables something, not just tidies data.
+**Goal:** prove harmonization enables something real, not just tidies data.
 
-- [ ] `4.1` `analysis/cross_instrument_join.py` — join plate_reader and qpcr
-      results by sample ID, output a combined analysis-ready table
-- [ ] `4.2` Test with intentionally mismatched sample IDs across instruments
-      to confirm the join reports unmatched records rather than dropping
-      them silently
+- [ ] `4.1` **Resolve the join-key mismatch before writing code.** The
+      original version of this plan said "join plate_reader and qpcr by
+      sample ID" — but `connectors/plate_reader` extracts `well_id`, not
+      `sample_id`; only `qpcr` has a `sample_id` field (plus its own
+      `well_position`). Pick one and record it in
+      `docs/schema_decisions.md`:
+      (a) join on `plate_reader.well_id == qpcr.well_position`, scoped to
+      the same `run_date`/`instrument` run (the realistic lab answer — a
+      plate reader and a qPCR run on the same plate share well positions,
+      not sample IDs), or
+      (b) require an external plate-map file (well → sample_id) as a new
+      input and join through it.
+      Do not silently rename a field to make the join "work" — that hides a
+      real data-modeling decision a client would ask about.
+- [ ] `4.2` `analysis/cross_instrument_join.py` — implements the join
+      decided in `4.1`, producing one analysis-ready table.
+- [ ] `4.3` Explicit unmatched report in **both directions**: rows from each
+      side with no counterpart on the other side, not just a silent
+      inner-join. Written alongside the matched table, not merged into it.
+- [ ] `4.4` Test with intentionally mismatched keys (typo'd well IDs,
+      qpcr rows from a different run_date) to confirm unmatched rows are
+      reported, never dropped and never crash the join.
+- [ ] `4.5` Summary stats: match rate, count of each unmatched category —
+      feeds directly into Stage 6's data-quality report.
 
-**Acceptance criteria:** join output includes an explicit "unmatched" report,
-not just the inner-join result.
+**Acceptance criteria:** join output includes an explicit "unmatched" report
+in both directions, not just the inner-join result; the join key decision
+from `4.1` is documented, not implicit in the code.
 
 ---
 
 ## Stage 5 — Orchestration & Reliability
-**Goal:** an operated system, not a one-time script — this is the retainer story.
+**Goal:** an operated system, not a one-time script — this is the retainer
+story a client actually pays for.
 
-- [ ] `5.1` `pipeline/dag.py` — Airflow DAG chaining connectors → load → analysis
-- [ ] `5.2` Retry policy per task (exponential backoff, max 3 attempts)
+- [ ] `5.1` `pipeline/dag.py` — Airflow DAG chaining connectors → load →
+      cross-instrument analysis. **Scope check:** a reviewer needs to see
+      correct DAG *structure* and *retry/alerting behavior*, not necessarily
+      a live Airflow scheduler running 24/7 in the demo. A unit test that
+      imports the DAG and asserts task dependencies/retry config (no live
+      Airflow required) may be enough for the portfolio bar — decide whether
+      full local Airflow (via an optional `docker-compose` profile) earns
+      its complexity here, and record that decision.
+- [ ] `5.2` Retry policy per task: exponential backoff, max 3 attempts.
 - [ ] `5.3` `pipeline/alerting.py` — failure notification (Slack webhook or
-      equivalent) on task failure, includes which file/record caused it
+      equivalent generic HTTP webhook) on task failure. Payload includes
+      which file/record caused it and the `run_id`, so an on-call person
+      doesn't have to go spelunking in logs.
 - [ ] `5.4` Data-freshness check: DAG fails loudly if expected source data
-      hasn't arrived within SLA window
+      hasn't arrived within a configured SLA window.
 - [ ] `5.5` Chaos test: intentionally feed one malformed instrument export
-      mid-run and confirm the DAG fails that task gracefully, alerts, and
-      does not corrupt already-loaded data
+      mid-run; confirm the DAG fails that task gracefully, alerts (`5.3`
+      fires), and — because `3.3`'s idempotent transactional load already
+      exists — does not corrupt or duplicate already-loaded data from
+      earlier in the same run.
 
 **Acceptance criteria:** injected failure is caught, alerted, and does not
-cascade; dashboard/log clearly shows mean-time-to-detect for a broken source.
+cascade or corrupt prior state; the chosen level of Airflow fidelity
+(full local scheduler vs. DAG-structure test) is a documented decision, not
+an accident of what was easiest to run.
 
 ---
 
 ## Stage 6 — Client-Facing Packaging
-**Goal:** this is what actually gets shown to a prospective client.
+**Goal:** this is what actually gets shown to a prospective client — the
+one-command demo, the doc a non-engineer skims, the receipts that it's real.
 
-- [ ] `6.1` `README.md` — problem framed in buyer language (see portfolio doc
-      framing), architecture diagram, how to run locally end-to-end
-- [ ] `6.2` `docs/data_quality_report.md` — generated report showing
-      completeness/outlier stats on a full pipeline run
-- [ ] `6.3` Redact/anonymize any real-looking sample data before it's public;
-      confirm no proprietary or non-redistributable format specs are checked in
-- [ ] `6.4` Tag release `v1.0.0`; changelog entry
+- [ ] `6.1` `scripts/generate_sample_data.py` — deterministic synthetic data
+      generator producing realistic-but-fake exports for all four
+      connectors (including intentionally-malformed rows and an
+      intentionally-mismatched-join case for `4.4`). Replaces the "redact
+      real data" approach from the original plan with "never have real data
+      in the first place" — simpler and provably safe. The two binary
+      `.fcs` files in `data/raw/flow_cytometry/` get resolved per `1.3`/`2.4`
+      here too (kept only if `1.3`'s naming/scope decision keeps them
+      relevant; removed otherwise).
+- [ ] `6.2` `Makefile` with at minimum: `install`, `up`/`down` (docker
+      compose), `lint`, `test`, `demo` (runs `up` → generates sample data →
+      runs every connector → loads → runs the cross-instrument join →
+      prints the data-quality report, end to end, against bundled synthetic
+      data only). `make demo` is the single command Stage 0's intro promises.
+- [ ] `6.3` `docs/data_quality_report.md` generator
+      (`pipeline/reports/data_quality.py`) — queries the loaded run and
+      emits completeness/outlier/dead-letter-rate stats plus `4.5`'s join
+      match-rate, as Markdown. Generated output, not hand-written prose that
+      goes stale.
+- [ ] `6.4` `README.md` — problem framed in buyer language (what breaks
+      today without this, what this pipeline guarantees instead), an
+      architecture diagram (mermaid is fine), and the exact commands to run
+      `make demo` locally. Links out to the ADRs instead of restating them.
+- [ ] `6.5` Dependency vulnerability scan (`pip-audit` or equivalent) as a CI
+      job — flag known CVEs in pinned dependencies before a client's
+      security review does.
+- [ ] `6.6` `CHANGELOG.md`; tag release `v1.0.0` once `6.1`–`6.5` and every
+      earlier stage's acceptance criteria are met.
 
-**Acceptance criteria:** a technical reviewer with no prior context can clone
-the repo, run one command, and see the full pipeline execute against sample data.
+**Acceptance criteria:** a technical reviewer with no prior context clones
+the repo and runs `make demo`, and within a few minutes sees all four
+connectors parse synthetic data, load into Postgres with full lineage, the
+cross-instrument join run with an unmatched report, and a generated data
+quality report — with zero real/proprietary instrument files anywhere in
+the repo.
 
 ---
 
@@ -141,6 +316,8 @@ the repo, run one command, and see the full pipeline execute against sample data
 _(one line per completed task: what was built, assumptions made, anything the
 next stage needs to know)_
 
-- 0.1–0.3 (2026-08-23): scaffolding only, no connector/pipeline code. Assumptions: Postgres creds via `.env` (`.env.example` provided, `.env` gitignored); package layout uses `__init__.py` files so `mypy --strict` and `pytest` resolve imports without a venv; `psycopg[binary]` pinned for local dev (swap to plain `psycopg` + libpq in CI if needed). Stage 1 note: `pyproject.toml` pins python `>=3.11,<3.12` — dev box has 3.12, so run checks via a 3.11 venv or `uv` before treating tool output as final.
+- 0.1–0.3 (2026-08-23): scaffolding only, no connector/pipeline code. Assumptions: Postgres creds via `.env` (`.env.example` provided, `.env` gitignored); package layout uses `__init__.py` files so `mypy --strict` and `pytest` resolve imports without a venv; `psycopg[binary]` pinned for local dev (swap to plain `psycopg` + libpq in CI if needed). Stage 1 note: `pyproject.toml` pins python `>=3.11,<3.12` — dev box has 3.12, so run checks via a 3.11 venv before treating tool output as final.
 - 0.4–0.6 (2026-08-23): pre-commit hooks (ruff, mypy strict, pytest fast, no-secrets), `.env.example`, GitHub Actions CI (lint/typecheck/test+Postgres). Note: `detect-secrets scan --baseline` mutates the baseline file (adds `generated_at`), so the no-secrets hook uses `detect-secrets audit --stats` (read-only) instead. CI uses Python 3.11 to match the `pyproject.toml` pin.
 - 0.7 (2026-08-23): ADR 0001 — schema versions are immutable and additive-only. `transform_version` on every record enables lineage. Breaking changes require a new version file + re-harmonization from raw; old versions are never deleted.
+- 1.1–1.4 (2026-08-23): four connectors built (plate_reader, hplc, flow_cytometry, qpcr), 45 tests, 95.67% coverage. Every connector: dead-letter on malformed rows, never crashes, `transform_version`/`ingested_at` on every record. `schema_map.py` per connector already separates field mapping from parser logic (satisfies Stage 2 task `2.2` ahead of schedule).
+- 0.8–0.9 (2026-08-26): rewrote `BUILD_PLAN.md` for Claude Code and fixed two real defects found while reading the repo end-to-end: (a) `pyproject.toml` dev deps were unreachable via `pip install -e ".[dev]"` (only declared under `[dependency-groups]`), which meant CI's test job would fail outright — added a matching `[project.optional-dependencies].dev`, verified in a clean venv; (b) `.pre-commit-config.yaml` hardcoded an absolute path into a different tool's (opencode) scratch venv — repointed at repo-local `.venv/`. Also removed `opencode.json` (local-model config, no longer relevant now that Claude Code drives this repo) and ran `ruff format .` (9 files had drifted, undetected because of defect (a)). Full check suite verified green from a fresh `.venv`: ruff check, ruff format --check, mypy --strict, pytest --cov (45 passed, 96% coverage), `pre-commit run --all-files`.

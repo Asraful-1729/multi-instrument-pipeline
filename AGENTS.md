@@ -49,14 +49,17 @@ BUILD_PLAN.md
 - Every commit that touches `connectors/` or `schema/` must include or update
   a test in the same commit.
 
-## Session rules for this agent (context is 32k — respect it)
-- One task from `BUILD_PLAN.md` per session. Do not touch files outside that
-  task's stated scope.
-- Read `BUILD_PLAN.md` yourself only for the stage/task named in the prompt —
-  do not re-read the whole file if a specific task is already quoted to you.
-- Do not scan the full repo. Work only from the file paths given.
+## Session discipline (build agent: Claude Code)
+- One task from `BUILD_PLAN.md` per commit. Do not touch files outside that
+  task's stated scope in the same commit.
+- Claude Code's context budget is large enough to read `BUILD_PLAN.md` and
+  `AGENTS.md` in full when planning — do so. The discipline that matters is
+  in the commit boundary and the checkbox/note below, not in avoiding reads.
 - At the end of a task: check off the item in `BUILD_PLAN.md`, add a one-line
-  implementation note (assumptions made, format quirks found), and stop.
+  implementation note (assumptions made, format quirks found), and commit.
+- No machine-specific absolute paths in any tracked file (pre-commit hook
+  entries, scripts, configs). If a hook needs an interpreter, point it at a
+  repo-relative venv (`.venv/`), never a scratch directory outside the repo.
 
 ## Definition of done (every task)
 1. Code has type hints, passes `mypy --strict` and `ruff check`.
