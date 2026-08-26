@@ -248,37 +248,50 @@ process exits — **met**.
 
 ---
 
-## Stage 4 — Cross-Instrument Analysis
+## Stage 4 — Cross-Instrument Analysis — **done**
 **Goal:** prove harmonization enables something real, not just tidies data.
 
-- [ ] `4.1` **Resolve the join-key mismatch before writing code.** The
-      original version of this plan said "join plate_reader and qpcr by
-      sample ID" — but `connectors/plate_reader` extracts `well_id`, not
-      `sample_id`; only `qpcr` has a `sample_id` field (plus its own
-      `well_position`). Pick one and record it in
-      `docs/schema_decisions.md`:
-      (a) join on `plate_reader.well_id == qpcr.well_position`, scoped to
-      the same `run_date`/`instrument` run (the realistic lab answer — a
-      plate reader and a qPCR run on the same plate share well positions,
-      not sample IDs), or
-      (b) require an external plate-map file (well → sample_id) as a new
-      input and join through it.
-      Do not silently rename a field to make the join "work" — that hides a
-      real data-modeling decision a client would ask about.
-- [ ] `4.2` `analysis/cross_instrument_join.py` — implements the join
-      decided in `4.1`, producing one analysis-ready table.
-- [ ] `4.3` Explicit unmatched report in **both directions**: rows from each
-      side with no counterpart on the other side, not just a silent
-      inner-join. Written alongside the matched table, not merged into it.
-- [ ] `4.4` Test with intentionally mismatched keys (typo'd well IDs,
-      qpcr rows from a different run_date) to confirm unmatched rows are
-      reported, never dropped and never crash the join.
-- [ ] `4.5` Summary stats: match rate, count of each unmatched category —
-      feeds directly into Stage 6's data-quality report.
+- [x] `4.1` **Resolved before writing code**, per `docs/schema_decisions.md`
+      ("`plate_reader` has no `sample_id` — Stage 4's join key (decided)"):
+      join on `plate_reader.well_id == qpcr.well_position`, scoped to
+      matching `run_date` only — **not** `instrument` as an earlier draft of
+      that note imprecisely said. `instrument` can't be part of the join
+      condition: the two connectors' `instrument` fields identify two
+      different physical devices and can never be equal to each other.
+      Caught and corrected this imprecision while finalizing the decision,
+      rather than carrying it into the code. Known, documented limitation:
+      `run_date` alone can't distinguish two different plates run the same
+      day — the harmonized schema has no batch/plate identifier; flagged as
+      a v2 schema candidate, not solved here.
+- [x] `4.2` `analysis/cross_instrument_join.py:join_plate_reader_qpcr()` —
+      pure-Polars join (no DB dependency for the join logic itself, so
+      `4.4`'s tests run in the fast/non-integration subset) producing one
+      `matched` table. Also `load_plate_reader_records()` /
+      `load_qpcr_records()` to pull real loaded data from Postgres for
+      actual use (verified end-to-end in
+      `tests/analysis/test_cross_instrument_join_integration.py`: connector
+      parse → `pipeline.load` → this join, against live Postgres).
+- [x] `4.3` `JoinResult` carries `unmatched_plate_reader` and
+      `unmatched_qpcr` as separate DataFrames alongside `matched`, not
+      merged into it. Implemented via Polars' `how="anti"` join.
+- [x] `4.4` `tests/analysis/test_cross_instrument_join.py` (10 tests):
+      typo'd well ID, mismatched `run_date`, an empty `well_position` never
+      spuriously matching, a duplicate `well_id` correctly fanning out to
+      both plate-reader rows, an empty-table edge case, and more — every
+      case proven by test, not just implemented.
+- [x] `4.5` Two match rates on `JoinResult` — `plate_reader_match_rate` and
+      `qpcr_match_rate`, **not** one combined rate, since the two inputs
+      are independent tables that can have different row counts and a
+      single number would be ambiguous about which side it's relative to.
+      Computed from distinct input-row counts (via `with_row_index`), so a
+      one-to-many fan-out (one well, several qpcr targets) doesn't inflate
+      the rate past 100%.
 
 **Acceptance criteria:** join output includes an explicit "unmatched" report
-in both directions, not just the inner-join result; the join key decision
-from `4.1` is documented, not implicit in the code.
+in both directions, not just the inner-join result — **met**. The join key
+decision from `4.1` is documented, not implicit in the code — **met**, and
+an imprecision in the original note (the `instrument` scoping) was caught
+and corrected in the same pass, not left to be discovered later.
 
 ---
 
@@ -369,3 +382,4 @@ next stage needs to know)_
 - 3.1 (2026-08-26): `db/migrations/0001_init.sql` (6 tables: `ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (pydantic-settings `Settings`, finally exercising the dependency that's been unused since Stage 0), `pipeline/db.py` (`get_connection`, `apply_migrations` with a bootstrap `schema_migrations` tracking table), `tests/pipeline/conftest.py` (`pg_conn` fixture — isolation strategy: tests key off a unique `source_file` per test via `tmp_path`, no truncation needed), `tests/pipeline/test_db.py` (4 integration tests: expected tables exist, idempotent re-apply, a genuinely-new file actually gets applied and recorded, the `UNIQUE (source_file, row_hash)` constraint is real at the DB level). Added `plugins = ["pydantic.mypy"]` to `[tool.mypy]` — without it, mypy strict flags `Settings()` for a "missing" `database_url` arg it doesn't need (pydantic-settings populates it from the environment). Verified against a live `docker compose up` Postgres 16. Full suite: 61 tests, 95.99% coverage.
 - 3.2–3.3, 3.5 (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction (durable `'running'` row committed before any record load, so a crash never silently loses the audit trail), row-hash idempotent upsert excluding `ingested_at`, one Parquet file per run. `tests/pipeline/test_load.py` (8 tests, all against live Postgres except the one that provably doesn't need it): happy path, idempotent re-load (proves identical row count, not just "ran twice without error"), a genuine DB-constraint failure rolls back records but still durably marks the run `'failed'`, the lineage query, an empty/header-only source file loads cleanly with no Parquet file, and an unknown connector name is rejected. Used `Protocol` classes (`ParseResultLike`, `DeadLetterLike` — public, since `3.4`'s CLI needs to type its connector-dispatch table against them too) with read-only `@property` members (not plain attributes) so the four connectors' own frozen `ParseResult`/`DeadLetter` dataclasses satisfy them structurally — a plain-attribute Protocol requires a *settable* attribute, which a frozen dataclass never has; `Sequence[DeadLetterLike]` (not `list[DeadLetterLike]`) for the same reason applied to list invariance. **Gap flagged, not hidden:** full "row number" lineage traceability for successfully-loaded records isn't implemented — see `3.5`'s checkbox note; closing it is a schema v2 change, deliberately out of scope here. Full suite: 67 tests, 96.55% coverage, `pipeline/load.py` at 100%.
 - 3.4 (2026-08-26): `pipeline/cli.py` (`main()`, `migrate`/`load` subcommands via `argparse`) + `pipeline/__main__.py`. `load` takes an explicit `<connector>` argument rather than inferring it from `<path>` alone — several connectors' raw formats are plain text with no reliable auto-detectable signature. `tests/pipeline/test_cli.py` (6 tests): bad connector choice (argparse exit 2), missing source file, `migrate` runs cleanly, happy-path load via the CLI, a real connector-level failure exits 1 without an uncaught traceback, and a genuine subprocess test of `python -m pipeline migrate` (proves the actual documented entrypoint works, not just the `main()` function in-process). That subprocess test means `pipeline/__main__.py` shows 0% in the coverage report — coverage.py doesn't instrument a spawned subprocess without extra `sitecustomize` wiring not worth adding for 3 lines — a tooling blind spot, not an untested path. Added `[tool.coverage.report].exclude_also` for `if __name__ == "__main__":` guards generally. **Stage 3 complete** (one flagged gap carried forward, see `3.5`). Full suite: 73 tests, 96.21% coverage.
+- 4.1–4.5 (2026-08-26): finalized the `4.1` join-key decision in `docs/schema_decisions.md`, correcting an imprecision from Stage 2's version of that note (`instrument` can't be a join/scoping condition — the two connectors' `instrument` values are two different physical devices, never equal). `analysis/cross_instrument_join.py`: `join_plate_reader_qpcr()` (pure Polars, `well_id == well_position` + matching `run_date`, `how="anti"` for both unmatched directions, two independent match rates computed off distinct input rows via `with_row_index` so fan-out doesn't inflate them past 100%), plus `load_plate_reader_records()`/`load_qpcr_records()` to pull real data from Postgres. Promoted the `pg_conn` fixture from `tests/pipeline/conftest.py` to a shared `tests/conftest.py` since `tests/analysis/` needed it too (pytest conftest fixtures don't cross sibling-directory boundaries). `tests/analysis/test_cross_instrument_join.py` (10 tests, all fast/non-integration — the join logic itself has no DB dependency) + `tests/analysis/test_cross_instrument_join_integration.py` (1 test, live Postgres: real connector parse → `pipeline.load` → this join, end to end). Full suite: 84 tests, 96.39% coverage, `analysis/cross_instrument_join.py` at 100%.

@@ -106,16 +106,38 @@ targets) and make that explicit rather than implicit:
   (`connectors/flow_cytometry_fcs/` or similar) or a v2 schema change, not a
   silent rewrite of the existing text-export connector.
 
-## `plate_reader` has no `sample_id` (Stage 4 depends on this)
+## `plate_reader` has no `sample_id` — Stage 4's join key (decided)
 
 `connectors/plate_reader` extracts `well_id`; it does not extract or derive
 a `sample_id`. Only `connectors/qpcr` has both `sample_id` and
 `well_position`. This matters directly for Stage 4's cross-instrument join:
 the original plan text ("join plate_reader and qpcr results by sample ID")
-does not match what either connector actually emits. Task `4.1` in
-`BUILD_PLAN.md` requires resolving this — most plausibly by joining
-`plate_reader.well_id == qpcr.well_position`, scoped to the same
-`run_date`/`instrument` run, since a plate reader and a qPCR instrument run
-against the same physical plate share well positions, not a shared
-`sample_id` concept — before any join code is written. Recorded here so the
-decision is made deliberately in Stage 4, not discovered as a bug afterward.
+does not match what either connector actually emits.
+
+**Decision (task `4.1`):** join on `plate_reader.well_id ==
+qpcr.well_position`, scoped to matching `run_date` — a plate reader and a
+qPCR instrument run against the same physical plate share well positions
+and a run date, not a shared `sample_id` concept.
+
+An earlier draft of this note also said "scoped to the same
+`run_date`/instrument run" — that's imprecise and has been corrected here:
+`instrument` cannot be part of the join condition, because the two
+connectors' `instrument` fields identify two different physical devices
+(e.g. `"BioTek Synergy H1"` vs. `"QuantStudio5"`) and can never be equal to
+each other. The only genuinely shared scoping field the harmonized schema
+provides is `run_date`.
+
+**Known limitation, not hidden:** `run_date` alone cannot distinguish two
+different plates run on the same day — the harmonized schema has no
+batch/experiment/plate identifier linking a specific plate-reader run to a
+specific qPCR run. `analysis/cross_instrument_join.py`'s module docstring
+flags this explicitly. Adding a shared run/batch identifier is a legitimate
+future schema v2 addition if this pipeline needs to support multiple plates
+per day; out of scope for `v1` and for Stage 4.
+
+Plate-reader's own duplicate-`well_id` behavior (both rows kept, flagged in
+dead-letters, never dropped — see `1.1`) means a single well can
+legitimately produce more than one `plate_reader_records` row for the same
+`run_date`. The join reflects this honestly: it can fan out (one qpcr row
+matching two plate-reader rows for the same well/date), rather than
+picking one arbitrarily and silently discarding the other.

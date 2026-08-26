@@ -1,13 +1,13 @@
 # SESSION_STATE.md — Compact state (update on every compaction)
 
 ## Objective
-Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cross-Instrument Analysis).
+Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–4 done. Next: Stage 5 (Orchestration & Reliability).
 
 ## Environment
 - Repo: `/home/storage/jonaid/projects/multi-instrument_raw_data`
 - Python 3.11 venv: `.venv/` in repo root (dev box default python is 3.12; pyproject pins `>=3.11,<3.12`). Create with `python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"`.
 - pre-commit 4.6.2; detect-secrets 1.5.0
-- Git: `main`, latest commit `acd0322` (+ uncommitted task 3.4 work pending commit)
+- Git: `main`, latest commit `41c57e0` (+ uncommitted Stage 4 work pending commit)
 - Build agent: Claude Code (previously opencode + local llama.cpp model; that setup has been removed — `opencode.json` deleted, `.pre-commit-config.yaml` now points at the repo-local `.venv` instead of an external scratch-dir venv).
 - **Local Postgres for integration tests**: `.env` (gitignored) + `docker compose up -d` brings up Postgres 16 on `localhost:5432`. Integration tests (`pytest -m integration`, or the full suite with no `-m` filter) need it running and `.env` sourced into the shell (`set -a; source .env; set +a`) — pydantic-settings reads `DATABASE_URL` from there. CI does this itself via a Postgres service container; it doesn't need local `.env`.
 
@@ -22,7 +22,8 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cr
 - **3.1** (2026-08-26): `db/migrations/0001_init.sql` (`ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (`Settings`), `pipeline/db.py` (`get_connection`, `apply_migrations`). Commit `ebc232e`.
 - **3.2, 3.3, 3.5** (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction, row-hash idempotent upsert (excludes `ingested_at`), one Parquet file per run. Public `ParseResultLike`/`DeadLetterLike` Protocols (property-based, for frozen-dataclass + list-invariance reasons). **Gap flagged**: no "row number" traceability for successfully-loaded records (only dead-letters have one) — schema v2 territory, not fixed here. Commit `acd0322`.
 - **3.4** (2026-08-26): `pipeline/cli.py` + `pipeline/__main__.py` — `python -m pipeline migrate` / `load <connector> <path>`. Explicit `<connector>` arg (no format auto-detection). 6 CLI tests incl. a real subprocess run of the entrypoint. Stage 3 complete overall.
-- Full suite: 73 tests, 96.21% cov.
+- **4.1–4.5** (2026-08-26): finalized join-key decision (`well_id == well_position`, scoped to `run_date` only — corrected an "instrument"-scoping imprecision from the Stage 2 note in the same pass). `analysis/cross_instrument_join.py`: `join_plate_reader_qpcr()` (pure Polars, no DB dependency for the logic itself), `load_plate_reader_records()`/`load_qpcr_records()` for real Postgres data. Promoted `pg_conn` fixture to top-level `tests/conftest.py` (sibling test dirs don't share a nested conftest). 10 unit tests + 1 live-Postgres end-to-end test. Stage 4 complete.
+- Full suite: 84 tests, 96.39% cov.
 
 ## Key Decisions / Gotchas
 - Polars empty CSV → `None`; `_cell_str()` normalizes.
@@ -35,7 +36,7 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cr
 - Flow: `## Channels` marker block for channel metadata.
 - `detect-secrets scan --baseline` mutates; use `audit --stats` (read-only).
 - `instrument` is free text (source file can override it) — NOT usable as a schema discriminator. The 4 connectors' payload field sets are structurally disjoint instead; schema `oneOf` discriminates on that.
-- `plate_reader` has no `sample_id`, only `well_id`. Stage 4's join must key on `well_id == qpcr.well_position` (scoped to run_date/instrument), not `sample_id` — see `docs/schema_decisions.md`.
+- `plate_reader` has no `sample_id`, only `well_id`. Join key: `well_id == qpcr.well_position`, scoped to matching `run_date` **only** (not `instrument` — the two connectors' instrument fields are two different physical devices, never equal). Known limitation: `run_date` alone can't distinguish two same-day plates — no batch/plate ID in the schema; v2 candidate.
 - `run_date`/`timestamp` are schema-unconstrained strings on purpose: some connectors pass a raw source column through unvalidated, so a strict date/date-time format would reject records the connectors themselves already accept.
 - Postgres: one table per connector, not one wide `harmonized_records` table (payloads are structurally disjoint). `row_hash` = sha256 of the harmonized record excluding `ingested_at`. Upsert via `ON CONFLICT (source_file, row_hash) DO NOTHING`.
 - Loader is a two-phase transaction: `ingestion_runs` row committed as `'running'` *before* any record loads, so a crash leaves a durable `'failed'` audit row instead of the run vanishing.
@@ -43,8 +44,10 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cr
 - Coverage: `pipeline/__main__.py` shows 0% despite being genuinely tested (subprocess test) — coverage.py doesn't instrument spawned subprocesses without extra wiring. `[tool.coverage.report].exclude_also` now also excludes `if __name__ == "__main__":` guards generally.
 
 ## Next Steps
-1. Stage 4: `4.1` — resolve the join-key decision (`plate_reader.well_id == qpcr.well_position`, scoped to run_date/instrument — see `docs/schema_decisions.md`) *before* writing `analysis/cross_instrument_join.py`. Then `4.2`–`4.5`.
-2. Known gap to eventually close (not urgent): row-number lineage traceability for successfully-loaded records needs a schema v2 field addition across all four connectors.
+1. Stage 5 (Orchestration & Reliability): `pipeline/dag.py` (Airflow DAG or a documented lighter-weight alternative — decide and record, per BUILD_PLAN's own scope-check note), retry policy, `pipeline/alerting.py`, data-freshness check, chaos test.
+2. Known gaps to eventually close (not urgent, both flagged in BUILD_PLAN/schema_decisions, not hidden):
+   - Row-number lineage traceability for successfully-loaded records needs a schema v2 field addition across all four connectors.
+   - Cross-instrument join's `run_date`-only scoping can't distinguish two different plates run the same day — no batch/plate ID in the schema.
 
 ## Relevant Files
 - `connectors/{plate_reader,hplc,flow_cytometry,qpcr}/{parser.py,schema_map.py}`
@@ -53,7 +56,8 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cr
 - `tests/schema/{test_harmonized_schema.py,test_schema_map_sync.py}`
 - `docs/schema_decisions.md`
 - `db/migrations/0001_init.sql`, `pipeline/{config,db,load,cli,__main__}.py`
-- `tests/pipeline/{conftest,test_db,test_load,test_cli}.py`
-- `docs/BUILD_PLAN.md` — Stages 0–3 checked off
+- `analysis/cross_instrument_join.py`
+- `tests/conftest.py` (shared `pg_conn` fixture), `tests/pipeline/{test_db,test_load,test_cli}.py`, `tests/analysis/{test_cross_instrument_join,test_cross_instrument_join_integration}.py`
+- `docs/BUILD_PLAN.md` — Stages 0–4 checked off
 - `docs/adr/0001-record-schema-versioning.md`, `docs/adr/0002-migration-tooling.md`
 - `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `AGENTS.md`

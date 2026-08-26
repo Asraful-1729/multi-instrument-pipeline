@@ -1,4 +1,5 @@
-"""Shared fixtures for pipeline integration tests (require live Postgres).
+"""Shared fixtures for integration tests (require live Postgres), available
+to every test package under tests/ — pipeline, analysis, and any future one.
 
 Tests using pg_conn are marked `integration` (pyproject.toml registers the
 marker) and are excluded from the pre-commit fast subset via
@@ -7,10 +8,11 @@ against a live Postgres service (see .github/workflows/ci.yml).
 
 Isolation strategy: rather than truncating tables between tests (which
 would race with parallel runs and complicate teardown ordering against
-foreign keys), each test writes rows tagged with a source_file path unique
-to that test invocation (via pytest's tmp_path fixture) and queries only
-rows matching its own source_file. Tests never need to see or clean up
-another test's rows.
+foreign keys), each test writes rows tagged with a value unique to that
+test invocation (a source_file path via pytest's tmp_path fixture, or for
+cross-instrument join tests, a unique run_date) and queries only rows
+matching its own tag. Tests never need to see or clean up another test's
+rows.
 """
 
 from __future__ import annotations
