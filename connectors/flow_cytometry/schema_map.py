@@ -10,9 +10,7 @@ from typing import Final
 # Column names that must appear in the event-data table header.
 # The parser locates the data table by finding a row containing all of
 # these as whitespace-delimited tokens.
-REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset(
-    {"Event", "FSC-A", "SSC-A", "FITC-A"}
-)
+REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset({"Event", "FSC-A", "SSC-A", "FITC-A"})
 
 # Raw column name -> harmonized field name.
 FIELD_MAP: Final[dict[str, str]] = {

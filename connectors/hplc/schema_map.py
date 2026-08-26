@@ -24,9 +24,7 @@ from typing import Final
 
 # Required column names that must appear in the HPLC data-table header.
 # The parser locates the table by finding a line containing all of these.
-REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset(
-    {"Peak", "RetTime", "Area", "Area%", "Height"}
-)
+REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset({"Peak", "RetTime", "Area", "Area%", "Height"})
 
 # Raw HPLC report column -> harmonized field name.
 FIELD_MAP: Final[dict[str, str]] = {

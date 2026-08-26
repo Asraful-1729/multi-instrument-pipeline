@@ -22,9 +22,7 @@ from __future__ import annotations
 from typing import Final
 
 # Required column names that must appear in the qPCR CSV header.
-REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset(
-    {"sample_id", "ct", "target"}
-)
+REQUIRED_COLUMNS: Final[frozenset[str]] = frozenset({"sample_id", "ct", "target"})
 
 # Raw qPCR CSV column -> harmonized field name.
 FIELD_MAP: Final[dict[str, str]] = {

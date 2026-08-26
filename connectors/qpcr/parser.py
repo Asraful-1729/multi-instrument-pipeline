@@ -164,9 +164,7 @@ def parse_qpcr_csv(path: Path) -> ParseResult:
         try:
             ct_value = _parse_ct(ct_raw)
         except ValueError:
-            dead_letters.append(
-                DeadLetter(row_num, raw_row, f"non-numeric ct: {ct_raw!r}")
-            )
+            dead_letters.append(DeadLetter(row_num, raw_row, f"non-numeric ct: {ct_raw!r}"))
             continue
 
         well_position = _cell_str(row.get("well_position")) if has_well_position else ""

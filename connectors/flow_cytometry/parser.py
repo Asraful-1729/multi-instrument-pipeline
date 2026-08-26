@@ -269,7 +269,7 @@ def parse_flow_cytometry_export(path: Path) -> ParseResult:
     # Determine the minimum number of tokens a data row needs.
     max_col = max(col_index.values()) + 1
 
-    for row_num, line in enumerate(lines[header_idx + 1:], start=header_idx + 2):
+    for row_num, line in enumerate(lines[header_idx + 1 :], start=header_idx + 2):
         stripped = line.strip()
         if not stripped:
             continue
@@ -286,9 +286,7 @@ def parse_flow_cytometry_export(path: Path) -> ParseResult:
             continue
 
         if len(tokens) < max_col:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"too few fields ({len(tokens)})")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"too few fields ({len(tokens)})"))
             continue
 
         fsc_raw = tokens[col_index["FSC-A"]]
@@ -297,23 +295,17 @@ def parse_flow_cytometry_export(path: Path) -> ParseResult:
 
         fsc_a = _parse_float(fsc_raw)
         if fsc_a is None:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"non-numeric FSC-A: {fsc_raw!r}")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"non-numeric FSC-A: {fsc_raw!r}"))
             continue
 
         ssc_a = _parse_float(ssc_raw)
         if ssc_a is None:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"non-numeric SSC-A: {ssc_raw!r}")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"non-numeric SSC-A: {ssc_raw!r}"))
             continue
 
         fitc_a = _parse_float(fitc_raw)
         if fitc_a is None:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"non-numeric FITC-A: {fitc_raw!r}")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"non-numeric FITC-A: {fitc_raw!r}"))
             continue
 
         records.append(

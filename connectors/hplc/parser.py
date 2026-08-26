@@ -198,7 +198,7 @@ def parse_hplc_report(path: Path) -> ParseResult:
     # Determine the minimum number of tokens a data row needs.
     max_col = max(col_index.values()) + 1
 
-    for row_num, line in enumerate(lines[header_idx + 1:], start=header_idx + 2):
+    for row_num, line in enumerate(lines[header_idx + 1 :], start=header_idx + 2):
         stripped = line.strip()
         if not stripped:
             continue
@@ -215,9 +215,7 @@ def parse_hplc_report(path: Path) -> ParseResult:
             continue
 
         if len(tokens) < max_col:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"too few fields ({len(tokens)})")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"too few fields ({len(tokens)})"))
             continue
 
         peak_raw = tokens[col_index["Peak"]]
@@ -235,9 +233,7 @@ def parse_hplc_report(path: Path) -> ParseResult:
 
         area = _parse_float(area_raw)
         if area is None:
-            dead_letters.append(
-                DeadLetter(row_num, stripped, f"non-numeric Area: {area_raw!r}")
-            )
+            dead_letters.append(DeadLetter(row_num, stripped, f"non-numeric Area: {area_raw!r}"))
             continue
 
         area_pct = _parse_float(area_pct_raw)

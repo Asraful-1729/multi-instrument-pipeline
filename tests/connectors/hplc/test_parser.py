@@ -11,11 +11,7 @@ from connectors.hplc.parser import parse_hplc_report
 HPLC_HEADER = "Acme HPLC System Report\n"
 HPLC_META = "Date: 2026-08-23\nOperator: jsmith\nMethod: C18-250\nInstrument: Acme 1200\n"
 HPLC_TABLE_HEADER = "Peak RetTime Area Area% Height\n"
-HPLC_ROWS = (
-    "1 2.345 15234.5 45.2 890.1\n"
-    "2 4.567 11223.8 33.1 654.3\n"
-    "3 7.891 6543.2 19.3 321.7\n"
-)
+HPLC_ROWS = "1 2.345 15234.5 45.2 890.1\n2 4.567 11223.8 33.1 654.3\n3 7.891 6543.2 19.3 321.7\n"
 HPLC_FOOTER = "Total: 3 peaks\nEnd of Report\n"
 
 

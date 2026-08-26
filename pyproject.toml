@@ -11,6 +11,16 @@ dependencies = [
     "structlog==25.4.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest==8.4.1",
+    "pytest-cov==7.0.0",
+    "ruff==0.12.7",
+    "mypy==1.18.2",
+]
+
+# Mirrors [project.optional-dependencies].dev for tools (e.g. uv, PEP 735
+# aware installers) that read dependency-groups instead of extras.
 [dependency-groups]
 dev = [
     "pytest==8.4.1",

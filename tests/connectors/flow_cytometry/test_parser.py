@@ -33,16 +33,9 @@ FCS_CHANNELS = (
 
 FCS_TABLE_HEADER = "Event FSC-A SSC-A FITC-A\n"
 
-FCS_DATA = (
-    "1 12345.0 6789.0 125.3\n"
-    "2 23456.0 7890.0 236.4\n"
-    "3 34567.0 8901.0 347.5\n"
-)
+FCS_DATA = "1 12345.0 6789.0 125.3\n2 23456.0 7890.0 236.4\n3 34567.0 8901.0 347.5\n"
 
-FCS_FOOTER = (
-    "Total: 3 events\n"
-    "End of Export\n"
-)
+FCS_FOOTER = "Total: 3 events\nEnd of Export\n"
 
 FULL_EXPORT = FCS_HEADER + FCS_CHANNELS + FCS_TABLE_HEADER + FCS_DATA + FCS_FOOTER
 
@@ -202,10 +195,7 @@ def test_missing_metadata_uses_defaults(tmp_path: Path) -> None:
     content = (
         "Flow Cytometry Export\n"
         "====================\n"
-        "\n"
-        + FCS_TABLE_HEADER
-        + "1 12345.0 6789.0 125.3\n"
-        + FCS_FOOTER
+        "\n" + FCS_TABLE_HEADER + "1 12345.0 6789.0 125.3\n" + FCS_FOOTER
     )
     p.write_text(content)
     result = parse_flow_cytometry_export(p)

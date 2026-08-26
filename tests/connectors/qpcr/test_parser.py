@@ -74,10 +74,7 @@ def test_missing_sample_id_dead_letter(tmp_path: Path) -> None:
 
 
 def test_missing_target_dead_letter(tmp_path: Path) -> None:
-    csv = (
-        HEADER
-        + "S1,25.3,,jdoe,standard,qpcr_01,2026-08-20,A1\n"
-    )
+    csv = HEADER + "S1,25.3,,jdoe,standard,qpcr_01,2026-08-20,A1\n"
     path = _write_csv(tmp_path, csv)
     result = parse_qpcr_csv(path)
 
@@ -87,10 +84,7 @@ def test_missing_target_dead_letter(tmp_path: Path) -> None:
 
 
 def test_non_numeric_ct_dead_letter(tmp_path: Path) -> None:
-    csv = (
-        HEADER
-        + "S1,not_a_number,GAPDH,jdoe,standard,qpcr_01,2026-08-20,A1\n"
-    )
+    csv = HEADER + "S1,not_a_number,GAPDH,jdoe,standard,qpcr_01,2026-08-20,A1\n"
     path = _write_csv(tmp_path, csv)
     result = parse_qpcr_csv(path)
 
@@ -159,10 +153,7 @@ def test_defaults_applied_when_optional_columns_absent(tmp_path: Path) -> None:
 
 
 def test_run_date_derived_from_timestamp(tmp_path: Path) -> None:
-    csv = (
-        "sample_id,ct,target,timestamp\n"
-        "S1,25.3,GAPDH,2026-07-15T10:30:00\n"
-    )
+    csv = "sample_id,ct,target,timestamp\nS1,25.3,GAPDH,2026-07-15T10:30:00\n"
     path = _write_csv(tmp_path, csv)
     result = parse_qpcr_csv(path)
 
