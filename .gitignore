@@ -24,5 +24,10 @@ htmlcov/
 data/raw/*
 !data/raw/.gitkeep
 
+# Bulk Parquet output written by pipeline/load.py — regenerable from
+# Postgres, never committed.
+data/processed/*
+!data/processed/.gitkeep
+
 # OS
 .DS_Store

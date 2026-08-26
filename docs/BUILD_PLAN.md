@@ -184,21 +184,44 @@ re-running ingestion is provably safe.
       verified idempotent (second call is a no-op) and verified it actually
       executes a never-before-seen file, not just the no-op path (both by
       test, against live Postgres via `docker compose up`).
-- [ ] `3.2` `pipeline/load.py` — writes harmonized records to Postgres
-      (queryable metadata) and Parquet (bulk data) transactionally per
-      source file. One `run_id` (UUID) per invocation, propagated onto every
-      row and every log line.
-- [ ] `3.3` Idempotency: `row_hash` = a stable hash of the raw row content;
-      unique constraint on `(source_file, row_hash)`; load is an upsert
-      (`ON CONFLICT DO NOTHING` or `DO UPDATE` — pick one, document why).
-      Test: run the loader twice on the same file, assert row count is
-      identical after the second run.
+- [x] `3.2` `pipeline/load.py:load_parse_result()` — writes harmonized
+      records to Postgres and Parquet (one file per run under
+      `data/processed/<connector>/<run_id>.parquet` — Parquet has no
+      efficient in-place append, so one-file-per-batch beats a single
+      mutable file; downstream consumers glob a connector's directory to
+      reconstruct history). One `run_id` (UUID) per invocation, propagated
+      onto every row and every log line. Two-phase transaction: the
+      `ingestion_runs` row is inserted and committed as `'running'` *before*
+      any record is loaded, so a crash mid-load leaves a durable audit
+      trail instead of the run vanishing with a rolled-back transaction; on
+      any exception the records/dead-letters transaction rolls back and the
+      run is marked `'failed'` in a fresh transaction. Parquet write happens
+      strictly after the Postgres commit — documented tradeoff: Postgres is
+      the lineage source of truth, Parquet is a derived, regenerable bulk
+      copy.
+- [x] `3.3` Idempotency: `row_hash` = sha256 of the harmonized record's
+      content, **excluding `ingested_at`** (which changes on every parse of
+      identical source data, and would otherwise defeat idempotency by
+      hashing differently every run). Upsert via `ON CONFLICT (source_file,
+      row_hash) DO NOTHING` (chose `DO NOTHING` over `DO UPDATE` — a
+      duplicate load means "nothing changed," not "something to overwrite").
+      Verified by test: loading the same `ParseResult` twice leaves exactly
+      the pre-existing row count in the DB, not double.
 - [ ] `3.4` `pipeline/cli.py` — a real entrypoint (`python -m pipeline load
       <path>`), not just importable functions. Every log line uses
       `structlog` and includes `source_file` and `run_id` per AGENTS.md.
-- [ ] `3.5` Lineage query test: given a harmonized row, a documented SQL
-      query (in a test or a `docs/` snippet) traces it back to its exact
-      `source_file`, `transform_version`, and original row number.
+- [x] `3.5` Lineage query test — **partial, gap flagged, not glossed over**:
+      a harmonized row traces back to its exact `source_file`,
+      `transform_version`, and `run_id` (test:
+      `test_lineage_query_traces_record_to_source_file_and_transform_version`).
+      It does **not** trace back to an "original row number" as this task's
+      text originally asked: only dead-lettered rows carry `row_number`
+      today (each connector's `DeadLetter` dataclass) — a successfully
+      parsed record's dict never included one. Closing that gap means
+      adding `row_number` to every harmonized record across all four
+      connectors, which is a schema v1 field addition; per ADR 0001 that's
+      a v2 change, not a quiet in-place edit made mid-Stage-3. Left as an
+      explicit follow-up rather than silently declared done.
 
 **Acceptance criteria:** re-running the loader twice on the same input
 produces zero duplicate rows (proven by test, not asserted in prose); a
@@ -327,3 +350,4 @@ next stage needs to know)_
 - 0.8–0.9 (2026-08-26): rewrote `BUILD_PLAN.md` for Claude Code and fixed two real defects found while reading the repo end-to-end: (a) `pyproject.toml` dev deps were unreachable via `pip install -e ".[dev]"` (only declared under `[dependency-groups]`), which meant CI's test job would fail outright — added a matching `[project.optional-dependencies].dev`, verified in a clean venv; (b) `.pre-commit-config.yaml` hardcoded an absolute path into a different tool's (opencode) scratch venv — repointed at repo-local `.venv/`. Also removed `opencode.json` (local-model config, no longer relevant now that Claude Code drives this repo) and ran `ruff format .` (9 files had drifted, undetected because of defect (a)). Full check suite verified green from a fresh `.venv`: ruff check, ruff format --check, mypy --strict, pytest --cov (45 passed, 96% coverage), `pre-commit run --all-files`.
 - 2.1–2.4 (2026-08-26): `schema/harmonized_record_v1.json` (envelope + 4 payload `$defs`, structural `oneOf` discriminator — `instrument` is free text, not usable as a `const` discriminator), `tests/schema/test_harmonized_schema.py` (8 tests, incl. negative cases), `tests/schema/test_schema_map_sync.py` (4 parametrized tests reconstructing each connector's field set from its `schema_map.py` and diffing against the schema), `docs/schema_decisions.md` (field provenance table + 4 decision write-ups). Added `jsonschema==4.26.0` (runtime dep — Stage 3's loader will validate before persisting) and `types-jsonschema==4.26.0.20260518` (dev, mypy strict). Full suite: 57 tests, 95.67% coverage, `pre-commit run --all-files` green. Flagged for Stage 4: `plate_reader` has no `sample_id`, only `well_id` — `4.1` must resolve the join key before any join code is written. Flagged for Stage 6: the two binary `.fcs` reference files in `data/raw/flow_cytometry/` are unused by the (text-export) connector and should be dropped when `6.1`'s synthetic-data generator lands.
 - 3.1 (2026-08-26): `db/migrations/0001_init.sql` (6 tables: `ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (pydantic-settings `Settings`, finally exercising the dependency that's been unused since Stage 0), `pipeline/db.py` (`get_connection`, `apply_migrations` with a bootstrap `schema_migrations` tracking table), `tests/pipeline/conftest.py` (`pg_conn` fixture — isolation strategy: tests key off a unique `source_file` per test via `tmp_path`, no truncation needed), `tests/pipeline/test_db.py` (4 integration tests: expected tables exist, idempotent re-apply, a genuinely-new file actually gets applied and recorded, the `UNIQUE (source_file, row_hash)` constraint is real at the DB level). Added `plugins = ["pydantic.mypy"]` to `[tool.mypy]` — without it, mypy strict flags `Settings()` for a "missing" `database_url` arg it doesn't need (pydantic-settings populates it from the environment). Verified against a live `docker compose up` Postgres 16. Full suite: 61 tests, 95.99% coverage.
+- 3.2–3.3, 3.5 (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction (durable `'running'` row committed before any record load, so a crash never silently loses the audit trail), row-hash idempotent upsert excluding `ingested_at`, one Parquet file per run. `tests/pipeline/test_load.py` (8 tests, all against live Postgres except the one that provably doesn't need it): happy path, idempotent re-load (proves identical row count, not just "ran twice without error"), a genuine DB-constraint failure rolls back records but still durably marks the run `'failed'`, the lineage query, an empty/header-only source file loads cleanly with no Parquet file, and an unknown connector name is rejected. Used `Protocol` classes (`_ParseResultLike`, `_DeadLetterLike`) with read-only `@property` members (not plain attributes) so the four connectors' own frozen `ParseResult`/`DeadLetter` dataclasses satisfy them structurally — a plain-attribute Protocol requires a *settable* attribute, which a frozen dataclass never has; `Sequence[_DeadLetterLike]` (not `list[_DeadLetterLike]`) for the same reason applied to list invariance. **Gap flagged, not hidden:** full "row number" lineage traceability for successfully-loaded records isn't implemented — see `3.5`'s checkbox note; closing it is a schema v2 change, deliberately out of scope here. Full suite: 67 tests, 96.55% coverage, `pipeline/load.py` at 100%.
