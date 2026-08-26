@@ -118,44 +118,43 @@ by test (not just implemented). All four met.
 
 ---
 
-## Stage 2 — Harmonized Schema
+## Stage 2 — Harmonized Schema — **done**
 **Goal:** one versioned, machine-checkable contract that every connector's
 output actually satisfies — not four parsers that happen to use similar
 field names.
 
-- [ ] `2.1` `schema/harmonized_record_v1.json` — a JSON Schema (2020-12)
-      with:
-      - A shared **envelope**: `source_file`, `instrument`, `run_date`,
-        `operator`, `method`, `transform_version`, `ingested_at` — required,
-        matching AGENTS.md's data-integrity rules verbatim.
-      - A per-instrument **payload**, selected via `instrument` as a
-        discriminator (`oneOf` + `const` on `instrument`, or a
-        `$ref`-per-connector map — pick one, document the choice in
-        `docs/schema_decisions.md`).
-      - Explicit nullability: `ct_value` is `["number", "null"]`, not just
-        omitted-when-absent — the schema must make "no amplification is a
-        valid, distinct state" checkable, not just true in prose.
-      Note: do NOT invent fields the connectors don't emit. Base every
-      property directly on the four `schema_map.py` files.
-- [ ] `2.2` `tests/schema/test_harmonized_schema.py` — for each connector,
-      parse a representative sample file and validate the resulting record(s)
-      against `harmonized_record_v1.json` (use `jsonschema.validate`; add
-      `jsonschema` as a dependency, pinned to an exact version like every
-      other dependency in `pyproject.toml`). This is the test that actually
-      proves `2.1` describes reality, not aspiration.
-- [ ] `2.3` `tests/schema/test_schema_map_sync.py` — for each connector,
-      assert that the harmonized-field set implied by `FIELD_MAP` +
-      `DEFAULTS` + derived fields (`run_date`, `source_file`,
-      `transform_version`, `ingested_at`) equals the schema's declared
-      properties for that instrument. Prevents a connector and the schema
-      drifting apart silently after Stage 2 ships.
-- [ ] `2.4` `docs/schema_decisions.md` — one table: field | connector(s) |
-      type | default | rationale. Pull the rationale straight from the
-      `Mapping choices` docstring section already in each `schema_map.py` —
-      this task is consolidation, not invention. Must also resolve and
-      record the flow-cytometry text-vs-binary-FCS naming question flagged
-      in `1.3`, and the plate-reader-has-no-sample_id fact that Stage 4
-      needs.
+- [x] `2.1` `schema/harmonized_record_v1.json` — JSON Schema (2020-12) with a
+      shared `envelope` `$def` (the 7 AGENTS.md-mandated fields) combined via
+      `allOf` with a `oneOf` over four payload `$defs`, one per connector.
+      Note: discriminator is **structural**, not `instrument`-based — see
+      `docs/schema_decisions.md` for why `instrument` can't be used as a
+      `oneOf` `const` discriminator (it's free text a source file can
+      override). `ct_value` is `["number", "null"]` per plan.
+- [x] `2.2` `tests/schema/test_harmonized_schema.py` — 8 tests: one happy-path
+      validation per connector (plus a dedicated qPCR null-`ct_value` case),
+      and 3 negative tests (missing envelope field, no matching payload,
+      wrong-typed `ct_value`) proving the schema actually rejects bad
+      records, not just accepts good ones. Added `jsonschema==4.26.0` to
+      `pyproject.toml` dependencies (runtime, not just dev — Stage 3's
+      loader will validate before persisting) and pinned
+      `types-jsonschema==4.26.0.20260518` for mypy strict.
+- [x] `2.3` `tests/schema/test_schema_map_sync.py` — parametrized test per
+      connector: reconstructs the harmonized field set from
+      `FIELD_MAP.values() | DEFAULTS.keys() | {source_file,
+      transform_version, ingested_at, run_date}` and asserts it equals the
+      schema's `envelope | payload` property set. Verified by hand that the
+      formula reproduces each connector's actual emitted field set exactly,
+      and that deliberately dropping a field from either side fails the test
+      (it has teeth, not just tautologically true from shared authorship).
+- [x] `2.4` `docs/schema_decisions.md` — provenance table for every field
+      plus four dedicated sections: the discriminator decision, why
+      `run_date`/`timestamp` are intentionally format-unconstrained (some
+      connectors pass a raw source column through unvalidated — constraining
+      the schema would reject records the connectors themselves already
+      accept), the flow-cytometry text-vs-binary-FCS naming/scope decision
+      (resolved: keep it a text-export connector, drop the unused binary
+      `.fcs` reference files in Stage 6), and the plate_reader-has-no-
+      `sample_id` fact Stage 4's `4.1` must resolve before writing join code.
 
 **Acceptance criteria:** a sample record from every connector validates
 against `harmonized_record_v1.json`; `test_schema_map_sync.py` passes for all
@@ -321,3 +320,4 @@ next stage needs to know)_
 - 0.7 (2026-08-23): ADR 0001 — schema versions are immutable and additive-only. `transform_version` on every record enables lineage. Breaking changes require a new version file + re-harmonization from raw; old versions are never deleted.
 - 1.1–1.4 (2026-08-23): four connectors built (plate_reader, hplc, flow_cytometry, qpcr), 45 tests, 95.67% coverage. Every connector: dead-letter on malformed rows, never crashes, `transform_version`/`ingested_at` on every record. `schema_map.py` per connector already separates field mapping from parser logic (satisfies Stage 2 task `2.2` ahead of schedule).
 - 0.8–0.9 (2026-08-26): rewrote `BUILD_PLAN.md` for Claude Code and fixed two real defects found while reading the repo end-to-end: (a) `pyproject.toml` dev deps were unreachable via `pip install -e ".[dev]"` (only declared under `[dependency-groups]`), which meant CI's test job would fail outright — added a matching `[project.optional-dependencies].dev`, verified in a clean venv; (b) `.pre-commit-config.yaml` hardcoded an absolute path into a different tool's (opencode) scratch venv — repointed at repo-local `.venv/`. Also removed `opencode.json` (local-model config, no longer relevant now that Claude Code drives this repo) and ran `ruff format .` (9 files had drifted, undetected because of defect (a)). Full check suite verified green from a fresh `.venv`: ruff check, ruff format --check, mypy --strict, pytest --cov (45 passed, 96% coverage), `pre-commit run --all-files`.
+- 2.1–2.4 (2026-08-26): `schema/harmonized_record_v1.json` (envelope + 4 payload `$defs`, structural `oneOf` discriminator — `instrument` is free text, not usable as a `const` discriminator), `tests/schema/test_harmonized_schema.py` (8 tests, incl. negative cases), `tests/schema/test_schema_map_sync.py` (4 parametrized tests reconstructing each connector's field set from its `schema_map.py` and diffing against the schema), `docs/schema_decisions.md` (field provenance table + 4 decision write-ups). Added `jsonschema==4.26.0` (runtime dep — Stage 3's loader will validate before persisting) and `types-jsonschema==4.26.0.20260518` (dev, mypy strict). Full suite: 57 tests, 95.67% coverage, `pre-commit run --all-files` green. Flagged for Stage 4: `plate_reader` has no `sample_id`, only `well_id` — `4.1` must resolve the join key before any join code is written. Flagged for Stage 6: the two binary `.fcs` reference files in `data/raw/flow_cytometry/` are unused by the (text-export) connector and should be dropped when `6.1`'s synthetic-data generator lands.

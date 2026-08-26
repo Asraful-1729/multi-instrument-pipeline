@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:multi-instrument-pipeline:schema:harmonized_record:v1",
+  "title": "Harmonized Record v1",
+  "description": "One row emitted by any instrument connector (connectors/*/parser.py) after harmonization. See docs/schema_decisions.md for field provenance and docs/adr/0001-record-schema-versioning.md for the versioning policy: this file is immutable once released, additive-only changes go into v2+.",
+  "type": "object",
+  "allOf": [
+    { "$ref": "#/$defs/envelope" },
+    {
+      "oneOf": [
+        { "$ref": "#/$defs/plate_reader_payload" },
+        { "$ref": "#/$defs/hplc_payload" },
+        { "$ref": "#/$defs/flow_cytometry_payload" },
+        { "$ref": "#/$defs/qpcr_payload" }
+      ]
+    }
+  ],
+  "$defs": {
+    "envelope": {
+      "description": "Fields every connector attaches to every record (AGENTS.md data-integrity rules). 'instrument' is free-text provenance about the physical instrument (user-suppliable, defaults to a per-connector string) and is NOT a reliable discriminator of which connector produced the record — see docs/schema_decisions.md. The oneOf branches below discriminate structurally, by which connector-specific fields are present, instead.",
+      "type": "object",
+      "required": [
+        "instrument",
+        "run_date",
+        "operator",
+        "method",
+        "source_file",
+        "transform_version",
+        "ingested_at"
+      ],
+      "properties": {
+        "instrument": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Physical instrument identifier. Free text; defaults to a per-connector string (e.g. 'plate_reader') when the source file doesn't specify one, but a source file may override it with any non-empty string."
+        },
+        "run_date": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Not format-validated as a date: some connectors pass through a raw 'run_date' source column verbatim rather than deriving it, so a stricter 'date' format would reject valid records. See docs/schema_decisions.md."
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Defaults to 'unknown' (never null) — downstream queries assume non-null operator for grouping."
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Defaults to 'unknown' (never null), same rationale as operator."
+        },
+        "source_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to the exact raw file this record was parsed from. Part of the lineage chain (ADR 0001)."
+        },
+        "transform_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identifies which version of this schema/transform produced the record. Read from TRANSFORM_VERSION env var, defaults to \"1\"."
+        },
+        "ingested_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC timestamp the record was parsed, set by the connector itself (datetime.now(UTC).isoformat()) — always RFC3339-valid, unlike run_date/timestamp which may be passed through from source data."
+        }
+      }
+    },
+    "plate_reader_payload": {
+      "description": "connectors/plate_reader — one well measurement per record.",
+      "type": "object",
+      "required": ["well_id", "absorbance", "wavelength", "timestamp"],
+      "properties": {
+        "well_id": { "type": "string", "minLength": 1 },
+        "absorbance": { "type": "number" },
+        "wavelength": { "type": "number" },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Validated by the parser as ISO 8601 (datetime.fromisoformat) before a record is emitted, but not constrained here to JSON Schema's stricter RFC3339 'date-time' format, which requires a UTC offset that a bare ISO 8601 local timestamp (e.g. \"2026-08-23T14:30:00\") does not have."
+        }
+      }
+    },
+    "hplc_payload": {
+      "description": "connectors/hplc — one chromatography peak per record.",
+      "type": "object",
+      "required": ["peak_number", "retention_time", "area", "area_percent", "height"],
+      "properties": {
+        "peak_number": { "type": "string", "minLength": 1 },
+        "retention_time": { "type": "number" },
+        "area": { "type": "number" },
+        "area_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height": { "type": "number" }
+      }
+    },
+    "flow_cytometry_payload": {
+      "description": "connectors/flow_cytometry — one event per record. Channel metadata (ParseResult.channels) is file-level, not per-event, and is intentionally not modeled here — see docs/schema_decisions.md.",
+      "type": "object",
+      "required": ["event_number", "fsc_a", "ssc_a", "fitc_a"],
+      "properties": {
+        "event_number": { "type": "string", "minLength": 1 },
+        "fsc_a": { "type": "number" },
+        "ssc_a": { "type": "number" },
+        "fitc_a": { "type": "number" }
+      }
+    },
+    "qpcr_payload": {
+      "description": "connectors/qpcr — one sample/target measurement per record.",
+      "type": "object",
+      "required": ["sample_id", "ct_value", "target", "well_position"],
+      "properties": {
+        "sample_id": { "type": "string", "minLength": 1 },
+        "ct_value": {
+          "type": ["number", "null"],
+          "description": "Null means no amplification was detected — a valid measurement outcome, not a missing value."
+        },
+        "target": { "type": "string", "minLength": 1 },
+        "well_position": {
+          "type": "string",
+          "description": "May be an empty string when the source has no well_position column, or when present-but-empty (flagged separately as a plate-layout-mismatch dead-letter, though the record itself is still emitted)."
+        }
+      }
+    }
+  }
+}
