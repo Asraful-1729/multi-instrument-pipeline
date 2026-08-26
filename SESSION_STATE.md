@@ -1,14 +1,15 @@
 # SESSION_STATE.md — Compact state (update on every compaction)
 
 ## Objective
-Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–2 done. Next: Stage 3 (Load & Audit Trail).
+Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–3 done. Next: Stage 4 (Cross-Instrument Analysis).
 
 ## Environment
 - Repo: `/home/storage/jonaid/projects/multi-instrument_raw_data`
 - Python 3.11 venv: `.venv/` in repo root (dev box default python is 3.12; pyproject pins `>=3.11,<3.12`). Create with `python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"`.
 - pre-commit 4.6.2; detect-secrets 1.5.0
-- Git: `main`, latest commit `aed26df`
+- Git: `main`, latest commit `acd0322` (+ uncommitted task 3.4 work pending commit)
 - Build agent: Claude Code (previously opencode + local llama.cpp model; that setup has been removed — `opencode.json` deleted, `.pre-commit-config.yaml` now points at the repo-local `.venv` instead of an external scratch-dir venv).
+- **Local Postgres for integration tests**: `.env` (gitignored) + `docker compose up -d` brings up Postgres 16 on `localhost:5432`. Integration tests (`pytest -m integration`, or the full suite with no `-m` filter) need it running and `.env` sourced into the shell (`set -a; source .env; set +a`) — pydantic-settings reads `DATABASE_URL` from there. CI does this itself via a Postgres service container; it doesn't need local `.env`.
 
 ## Completed
 - **0.1–0.7**: skeleton, docker-compose (PG16), pyproject (pinned deps, mypy strict, ruff, cov fail_under=85), pre-commit, .env.example, CI (3 jobs), ADR 0001.
@@ -18,7 +19,10 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–2 done. Next: Stage 3 (Lo
 - **1.3** `connectors/flow_cytometry/` — FCS-style (plain-text, not binary FCS) parser + channel metadata, 11 tests, 94% cov. Commit `ed668cb`. Sample binary FCS files in `data/raw/flow_cytometry/` are unused reference material, not read by the connector — flagged for removal in Stage 6.
 - **1.4** `connectors/qpcr/` — CSV parser, 13 tests, 97% cov. Commit `94833ed`.
 - **2.1–2.4** (2026-08-26): `schema/harmonized_record_v1.json` (envelope + 4 payload `$defs`, `oneOf` discriminated structurally, not by the free-text `instrument` field), `tests/schema/test_harmonized_schema.py` (8 tests incl. negative cases), `tests/schema/test_schema_map_sync.py` (4 parametrized tests, schema_map ↔ schema field-set diff), `docs/schema_decisions.md`. Added deps `jsonschema==4.26.0` (runtime) + `types-jsonschema==4.26.0.20260518` (dev).
-- Full suite: 57 tests, 95.67% cov.
+- **3.1** (2026-08-26): `db/migrations/0001_init.sql` (`ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (`Settings`), `pipeline/db.py` (`get_connection`, `apply_migrations`). Commit `ebc232e`.
+- **3.2, 3.3, 3.5** (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction, row-hash idempotent upsert (excludes `ingested_at`), one Parquet file per run. Public `ParseResultLike`/`DeadLetterLike` Protocols (property-based, for frozen-dataclass + list-invariance reasons). **Gap flagged**: no "row number" traceability for successfully-loaded records (only dead-letters have one) — schema v2 territory, not fixed here. Commit `acd0322`.
+- **3.4** (2026-08-26): `pipeline/cli.py` + `pipeline/__main__.py` — `python -m pipeline migrate` / `load <connector> <path>`. Explicit `<connector>` arg (no format auto-detection). 6 CLI tests incl. a real subprocess run of the entrypoint. Stage 3 complete overall.
+- Full suite: 73 tests, 96.21% cov.
 
 ## Key Decisions / Gotchas
 - Polars empty CSV → `None`; `_cell_str()` normalizes.
@@ -33,10 +37,14 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–2 done. Next: Stage 3 (Lo
 - `instrument` is free text (source file can override it) — NOT usable as a schema discriminator. The 4 connectors' payload field sets are structurally disjoint instead; schema `oneOf` discriminates on that.
 - `plate_reader` has no `sample_id`, only `well_id`. Stage 4's join must key on `well_id == qpcr.well_position` (scoped to run_date/instrument), not `sample_id` — see `docs/schema_decisions.md`.
 - `run_date`/`timestamp` are schema-unconstrained strings on purpose: some connectors pass a raw source column through unvalidated, so a strict date/date-time format would reject records the connectors themselves already accept.
+- Postgres: one table per connector, not one wide `harmonized_records` table (payloads are structurally disjoint). `row_hash` = sha256 of the harmonized record excluding `ingested_at`. Upsert via `ON CONFLICT (source_file, row_hash) DO NOTHING`.
+- Loader is a two-phase transaction: `ingestion_runs` row committed as `'running'` *before* any record loads, so a crash leaves a durable `'failed'` audit row instead of the run vanishing.
+- CLI's `load` subcommand takes an explicit `<connector>` argument — no format auto-detection (several raw formats are plain text with no reliable signature).
+- Coverage: `pipeline/__main__.py` shows 0% despite being genuinely tested (subprocess test) — coverage.py doesn't instrument spawned subprocesses without extra wiring. `[tool.coverage.report].exclude_also` now also excludes `if __name__ == "__main__":` guards generally.
 
 ## Next Steps
-1. Stage 3: `db/migrations/` (harmonized_records, ingestion_runs, dead_letters tables), `pipeline/load.py`, row-hash idempotent upsert.
-2. Stage 4 (later): resolve `4.1`'s join-key decision (well_id ↔ well_position) before writing `analysis/cross_instrument_join.py`.
+1. Stage 4: `4.1` — resolve the join-key decision (`plate_reader.well_id == qpcr.well_position`, scoped to run_date/instrument — see `docs/schema_decisions.md`) *before* writing `analysis/cross_instrument_join.py`. Then `4.2`–`4.5`.
+2. Known gap to eventually close (not urgent): row-number lineage traceability for successfully-loaded records needs a schema v2 field addition across all four connectors.
 
 ## Relevant Files
 - `connectors/{plate_reader,hplc,flow_cytometry,qpcr}/{parser.py,schema_map.py}`
@@ -44,6 +52,8 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–2 done. Next: Stage 3 (Lo
 - `schema/harmonized_record_v1.json`
 - `tests/schema/{test_harmonized_schema.py,test_schema_map_sync.py}`
 - `docs/schema_decisions.md`
-- `docs/BUILD_PLAN.md` — Stages 0–2 checked off
-- `docs/adr/0001-record-schema-versioning.md`
+- `db/migrations/0001_init.sql`, `pipeline/{config,db,load,cli,__main__}.py`
+- `tests/pipeline/{conftest,test_db,test_load,test_cli}.py`
+- `docs/BUILD_PLAN.md` — Stages 0–3 checked off
+- `docs/adr/0001-record-schema-versioning.md`, `docs/adr/0002-migration-tooling.md`
 - `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `AGENTS.md`

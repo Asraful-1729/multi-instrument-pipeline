@@ -109,3 +109,9 @@ branch = true
 fail_under = 85
 show_missing = true
 skip_covered = true
+exclude_also = [
+    # Trivial argv-forwarding guards, not logic — exercising them means a
+    # subprocess-level test for zero additional confidence over the direct
+    # main() calls tests/pipeline/test_cli.py already makes.
+    "if __name__ == .__main__.:",
+]

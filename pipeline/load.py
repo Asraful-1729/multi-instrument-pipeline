@@ -34,7 +34,7 @@ from pipeline.config import Settings
 logger = structlog.get_logger(__name__)
 
 
-class _DeadLetterLike(Protocol):
+class DeadLetterLike(Protocol):
     """Structural match for each connector's own DeadLetter dataclass.
 
     Declared as read-only properties (not plain attributes) so frozen
@@ -51,18 +51,18 @@ class _DeadLetterLike(Protocol):
     def reason(self) -> str: ...
 
 
-class _ParseResultLike(Protocol):
+class ParseResultLike(Protocol):
     """Structural match for each connector's own ParseResult dataclass.
 
     `dead_letters` is typed as a covariant Sequence, not list, so
     e.g. list[DeadLetter] (a concrete connector's exact dead-letter type)
-    satisfies list[_DeadLetterLike] here despite list's invariance.
+    satisfies list[DeadLetterLike] here despite list's invariance.
     """
 
     @property
     def records(self) -> pl.DataFrame: ...
     @property
-    def dead_letters(self) -> Sequence[_DeadLetterLike]: ...
+    def dead_letters(self) -> Sequence[DeadLetterLike]: ...
     @property
     def source_file(self) -> str: ...
 
@@ -205,7 +205,7 @@ def _load_dead_letters(
     connector: str,
     run_id: uuid.UUID,
     source_file: str,
-    dead_letters: Sequence[_DeadLetterLike],
+    dead_letters: Sequence[DeadLetterLike],
 ) -> int:
     if not dead_letters:
         return 0
@@ -254,7 +254,7 @@ def _write_parquet(
 def load_parse_result(
     conn: psycopg.Connection[Any],
     connector: str,
-    result: _ParseResultLike,
+    result: ParseResultLike,
     settings: Settings | None = None,
 ) -> LoadSummary:
     """Load one connector's ParseResult into Postgres (records + dead

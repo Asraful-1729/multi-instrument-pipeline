@@ -163,7 +163,7 @@ provenance and every deliberately-asymmetric default.
 
 ---
 
-## Stage 3 — Load & Audit Trail
+## Stage 3 — Load & Audit Trail — **done (one gap flagged, see `3.5`)**
 **Goal:** harmonized data lands in a queryable store with full lineage, and
 re-running ingestion is provably safe.
 
@@ -207,9 +207,23 @@ re-running ingestion is provably safe.
       duplicate load means "nothing changed," not "something to overwrite").
       Verified by test: loading the same `ParseResult` twice leaves exactly
       the pre-existing row count in the DB, not double.
-- [ ] `3.4` `pipeline/cli.py` — a real entrypoint (`python -m pipeline load
-      <path>`), not just importable functions. Every log line uses
-      `structlog` and includes `source_file` and `run_id` per AGENTS.md.
+- [x] `3.4` `pipeline/cli.py` + `pipeline/__main__.py` — real entrypoint:
+      `python -m pipeline migrate` and `python -m pipeline load <connector>
+      <path>` (added an explicit `<connector>` argument, not just `<path>`
+      as originally phrased — several connectors' raw formats are plain
+      text with no reliable auto-detectable signature, so guessing would be
+      exactly the kind of silent-failure risk AGENTS.md rules out).
+      Structlog throughout, `source_file`/`connector` bound at the CLI
+      boundary and `run_id` bound inside `pipeline.load` once a run starts.
+      A broad `except Exception` at the CLI boundary is deliberate (logs
+      with `.exception()`, returns exit code 1) — not a silent swallow, the
+      process still signals failure, and `pipeline.load` already recorded
+      the failed run before the exception reached here. Verified
+      end-to-end by a subprocess test that actually runs `python -m
+      pipeline migrate` (not just calling `main()` in-process) — coverage
+      tooling can't instrument that subprocess, so `pipeline/__main__.py`
+      shows 0% in the coverage report despite being genuinely exercised;
+      that's a coverage.py limitation, not an untested path.
 - [x] `3.5` Lineage query test — **partial, gap flagged, not glossed over**:
       a harmonized row traces back to its exact `source_file`,
       `transform_version`, and `run_id` (test:
@@ -224,10 +238,13 @@ re-running ingestion is provably safe.
       explicit follow-up rather than silently declared done.
 
 **Acceptance criteria:** re-running the loader twice on the same input
-produces zero duplicate rows (proven by test, not asserted in prose); a
-query can trace any harmonized row back to its exact source file and row
-number; `dead_letters` is queryable SQL, not a Python object that vanishes
-when the process exits.
+produces zero duplicate rows (proven by test, not asserted in prose) — **met**.
+A query can trace any harmonized row back to its exact source file and
+transform_version — **met**; back to an original row number — **not met for
+successfully-loaded rows**, only for dead-lettered ones (see `3.5`'s
+checkbox note; tracked as a follow-up, not silently dropped).
+`dead_letters` is queryable SQL, not a Python object that vanishes when the
+process exits — **met**.
 
 ---
 
@@ -350,4 +367,5 @@ next stage needs to know)_
 - 0.8–0.9 (2026-08-26): rewrote `BUILD_PLAN.md` for Claude Code and fixed two real defects found while reading the repo end-to-end: (a) `pyproject.toml` dev deps were unreachable via `pip install -e ".[dev]"` (only declared under `[dependency-groups]`), which meant CI's test job would fail outright — added a matching `[project.optional-dependencies].dev`, verified in a clean venv; (b) `.pre-commit-config.yaml` hardcoded an absolute path into a different tool's (opencode) scratch venv — repointed at repo-local `.venv/`. Also removed `opencode.json` (local-model config, no longer relevant now that Claude Code drives this repo) and ran `ruff format .` (9 files had drifted, undetected because of defect (a)). Full check suite verified green from a fresh `.venv`: ruff check, ruff format --check, mypy --strict, pytest --cov (45 passed, 96% coverage), `pre-commit run --all-files`.
 - 2.1–2.4 (2026-08-26): `schema/harmonized_record_v1.json` (envelope + 4 payload `$defs`, structural `oneOf` discriminator — `instrument` is free text, not usable as a `const` discriminator), `tests/schema/test_harmonized_schema.py` (8 tests, incl. negative cases), `tests/schema/test_schema_map_sync.py` (4 parametrized tests reconstructing each connector's field set from its `schema_map.py` and diffing against the schema), `docs/schema_decisions.md` (field provenance table + 4 decision write-ups). Added `jsonschema==4.26.0` (runtime dep — Stage 3's loader will validate before persisting) and `types-jsonschema==4.26.0.20260518` (dev, mypy strict). Full suite: 57 tests, 95.67% coverage, `pre-commit run --all-files` green. Flagged for Stage 4: `plate_reader` has no `sample_id`, only `well_id` — `4.1` must resolve the join key before any join code is written. Flagged for Stage 6: the two binary `.fcs` reference files in `data/raw/flow_cytometry/` are unused by the (text-export) connector and should be dropped when `6.1`'s synthetic-data generator lands.
 - 3.1 (2026-08-26): `db/migrations/0001_init.sql` (6 tables: `ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (pydantic-settings `Settings`, finally exercising the dependency that's been unused since Stage 0), `pipeline/db.py` (`get_connection`, `apply_migrations` with a bootstrap `schema_migrations` tracking table), `tests/pipeline/conftest.py` (`pg_conn` fixture — isolation strategy: tests key off a unique `source_file` per test via `tmp_path`, no truncation needed), `tests/pipeline/test_db.py` (4 integration tests: expected tables exist, idempotent re-apply, a genuinely-new file actually gets applied and recorded, the `UNIQUE (source_file, row_hash)` constraint is real at the DB level). Added `plugins = ["pydantic.mypy"]` to `[tool.mypy]` — without it, mypy strict flags `Settings()` for a "missing" `database_url` arg it doesn't need (pydantic-settings populates it from the environment). Verified against a live `docker compose up` Postgres 16. Full suite: 61 tests, 95.99% coverage.
-- 3.2–3.3, 3.5 (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction (durable `'running'` row committed before any record load, so a crash never silently loses the audit trail), row-hash idempotent upsert excluding `ingested_at`, one Parquet file per run. `tests/pipeline/test_load.py` (8 tests, all against live Postgres except the one that provably doesn't need it): happy path, idempotent re-load (proves identical row count, not just "ran twice without error"), a genuine DB-constraint failure rolls back records but still durably marks the run `'failed'`, the lineage query, an empty/header-only source file loads cleanly with no Parquet file, and an unknown connector name is rejected. Used `Protocol` classes (`_ParseResultLike`, `_DeadLetterLike`) with read-only `@property` members (not plain attributes) so the four connectors' own frozen `ParseResult`/`DeadLetter` dataclasses satisfy them structurally — a plain-attribute Protocol requires a *settable* attribute, which a frozen dataclass never has; `Sequence[_DeadLetterLike]` (not `list[_DeadLetterLike]`) for the same reason applied to list invariance. **Gap flagged, not hidden:** full "row number" lineage traceability for successfully-loaded records isn't implemented — see `3.5`'s checkbox note; closing it is a schema v2 change, deliberately out of scope here. Full suite: 67 tests, 96.55% coverage, `pipeline/load.py` at 100%.
+- 3.2–3.3, 3.5 (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction (durable `'running'` row committed before any record load, so a crash never silently loses the audit trail), row-hash idempotent upsert excluding `ingested_at`, one Parquet file per run. `tests/pipeline/test_load.py` (8 tests, all against live Postgres except the one that provably doesn't need it): happy path, idempotent re-load (proves identical row count, not just "ran twice without error"), a genuine DB-constraint failure rolls back records but still durably marks the run `'failed'`, the lineage query, an empty/header-only source file loads cleanly with no Parquet file, and an unknown connector name is rejected. Used `Protocol` classes (`ParseResultLike`, `DeadLetterLike` — public, since `3.4`'s CLI needs to type its connector-dispatch table against them too) with read-only `@property` members (not plain attributes) so the four connectors' own frozen `ParseResult`/`DeadLetter` dataclasses satisfy them structurally — a plain-attribute Protocol requires a *settable* attribute, which a frozen dataclass never has; `Sequence[DeadLetterLike]` (not `list[DeadLetterLike]`) for the same reason applied to list invariance. **Gap flagged, not hidden:** full "row number" lineage traceability for successfully-loaded records isn't implemented — see `3.5`'s checkbox note; closing it is a schema v2 change, deliberately out of scope here. Full suite: 67 tests, 96.55% coverage, `pipeline/load.py` at 100%.
+- 3.4 (2026-08-26): `pipeline/cli.py` (`main()`, `migrate`/`load` subcommands via `argparse`) + `pipeline/__main__.py`. `load` takes an explicit `<connector>` argument rather than inferring it from `<path>` alone — several connectors' raw formats are plain text with no reliable auto-detectable signature. `tests/pipeline/test_cli.py` (6 tests): bad connector choice (argparse exit 2), missing source file, `migrate` runs cleanly, happy-path load via the CLI, a real connector-level failure exits 1 without an uncaught traceback, and a genuine subprocess test of `python -m pipeline migrate` (proves the actual documented entrypoint works, not just the `main()` function in-process). That subprocess test means `pipeline/__main__.py` shows 0% in the coverage report — coverage.py doesn't instrument a spawned subprocess without extra `sitecustomize` wiring not worth adding for 3 lines — a tooling blind spot, not an untested path. Added `[tool.coverage.report].exclude_also` for `if __name__ == "__main__":` guards generally. **Stage 3 complete** (one flagged gap carried forward, see `3.5`). Full suite: 73 tests, 96.21% coverage.
