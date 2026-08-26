@@ -67,6 +67,7 @@ known-first-party = ["connectors", "pipeline", "analysis"]
 quote-style = "double"
 
 [tool.mypy]
+plugins = ["pydantic.mypy"]
 python_version = "3.11"
 strict = true
 warn_unreachable = true

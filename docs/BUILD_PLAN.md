@@ -167,18 +167,23 @@ provenance and every deliberately-asymmetric default.
 **Goal:** harmonized data lands in a queryable store with full lineage, and
 re-running ingestion is provably safe.
 
-- [ ] `3.1` `db/migrations/` — plain versioned SQL migrations (or Alembic, if
-      the added dependency is worth it for a 4-table schema — decide and
-      note why) applied via `pipeline/db.py`. Tables:
-      - `harmonized_records` (or one table per instrument, if payload shapes
-        diverge too much for one table — decide in line with `2.1`'s
-        discriminator choice) — mirrors the JSON Schema fields plus a
-        `run_id` and a `row_hash`.
-      - `ingestion_runs` — `run_id`, `source_file`, `started_at`,
-        `finished_at`, `status`, `records_loaded`, `dead_letter_count`.
-      - `dead_letters` — persisted version of each connector's in-memory
-        `DeadLetter`: `run_id`, `source_file`, `row_number`, `raw_fragment`,
-        `reason`, `detected_at`. Queryable, not just logged.
+- [x] `3.1` `db/migrations/0001_init.sql` — plain SQL, applied via
+      `pipeline/db.py:apply_migrations()` (decided against Alembic — see
+      `docs/adr/0002-migration-tooling.md`: no ORM anywhere else in the
+      codebase, and hand-written numbered files structurally enforce the
+      same immutable/additive-only discipline as ADR 0001). One table per
+      connector (`plate_reader_records`, `hplc_records`,
+      `flow_cytometry_records`, `qpcr_records`), not one wide
+      `harmonized_records` table — the four payloads are structurally
+      disjoint (per `2.1`'s discriminator decision), so a single table would
+      need ~13 nullable instrument-specific columns. Plus `ingestion_runs`
+      and a shared `dead_letters` table (uniform shape works fine there —
+      it's diagnostic data, not typed payload). Each `*_records` table has
+      `UNIQUE (source_file, row_hash)` for `3.3`. `apply_migrations()`
+      tracks applied files in a bootstrap `schema_migrations` table;
+      verified idempotent (second call is a no-op) and verified it actually
+      executes a never-before-seen file, not just the no-op path (both by
+      test, against live Postgres via `docker compose up`).
 - [ ] `3.2` `pipeline/load.py` — writes harmonized records to Postgres
       (queryable metadata) and Parquet (bulk data) transactionally per
       source file. One `run_id` (UUID) per invocation, propagated onto every
@@ -321,3 +326,4 @@ next stage needs to know)_
 - 1.1–1.4 (2026-08-23): four connectors built (plate_reader, hplc, flow_cytometry, qpcr), 45 tests, 95.67% coverage. Every connector: dead-letter on malformed rows, never crashes, `transform_version`/`ingested_at` on every record. `schema_map.py` per connector already separates field mapping from parser logic (satisfies Stage 2 task `2.2` ahead of schedule).
 - 0.8–0.9 (2026-08-26): rewrote `BUILD_PLAN.md` for Claude Code and fixed two real defects found while reading the repo end-to-end: (a) `pyproject.toml` dev deps were unreachable via `pip install -e ".[dev]"` (only declared under `[dependency-groups]`), which meant CI's test job would fail outright — added a matching `[project.optional-dependencies].dev`, verified in a clean venv; (b) `.pre-commit-config.yaml` hardcoded an absolute path into a different tool's (opencode) scratch venv — repointed at repo-local `.venv/`. Also removed `opencode.json` (local-model config, no longer relevant now that Claude Code drives this repo) and ran `ruff format .` (9 files had drifted, undetected because of defect (a)). Full check suite verified green from a fresh `.venv`: ruff check, ruff format --check, mypy --strict, pytest --cov (45 passed, 96% coverage), `pre-commit run --all-files`.
 - 2.1–2.4 (2026-08-26): `schema/harmonized_record_v1.json` (envelope + 4 payload `$defs`, structural `oneOf` discriminator — `instrument` is free text, not usable as a `const` discriminator), `tests/schema/test_harmonized_schema.py` (8 tests, incl. negative cases), `tests/schema/test_schema_map_sync.py` (4 parametrized tests reconstructing each connector's field set from its `schema_map.py` and diffing against the schema), `docs/schema_decisions.md` (field provenance table + 4 decision write-ups). Added `jsonschema==4.26.0` (runtime dep — Stage 3's loader will validate before persisting) and `types-jsonschema==4.26.0.20260518` (dev, mypy strict). Full suite: 57 tests, 95.67% coverage, `pre-commit run --all-files` green. Flagged for Stage 4: `plate_reader` has no `sample_id`, only `well_id` — `4.1` must resolve the join key before any join code is written. Flagged for Stage 6: the two binary `.fcs` reference files in `data/raw/flow_cytometry/` are unused by the (text-export) connector and should be dropped when `6.1`'s synthetic-data generator lands.
+- 3.1 (2026-08-26): `db/migrations/0001_init.sql` (6 tables: `ingestion_runs`, `dead_letters`, one `*_records` table per connector), `docs/adr/0002-migration-tooling.md` (plain SQL, not Alembic), `pipeline/config.py` (pydantic-settings `Settings`, finally exercising the dependency that's been unused since Stage 0), `pipeline/db.py` (`get_connection`, `apply_migrations` with a bootstrap `schema_migrations` tracking table), `tests/pipeline/conftest.py` (`pg_conn` fixture — isolation strategy: tests key off a unique `source_file` per test via `tmp_path`, no truncation needed), `tests/pipeline/test_db.py` (4 integration tests: expected tables exist, idempotent re-apply, a genuinely-new file actually gets applied and recorded, the `UNIQUE (source_file, row_hash)` constraint is real at the DB level). Added `plugins = ["pydantic.mypy"]` to `[tool.mypy]` — without it, mypy strict flags `Settings()` for a "missing" `database_url` arg it doesn't need (pydantic-settings populates it from the environment). Verified against a live `docker compose up` Postgres 16. Full suite: 61 tests, 95.99% coverage.

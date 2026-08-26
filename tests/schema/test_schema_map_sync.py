@@ -54,8 +54,8 @@ def _schema_fields(schema: dict[str, object], payload_key: str) -> frozenset[str
     envelope plus that connector's payload branch."""
     defs = schema["$defs"]
     assert isinstance(defs, dict)
-    envelope = defs["envelope"]["properties"]  # type: ignore[index]
-    payload = defs[payload_key]["properties"]  # type: ignore[index]
+    envelope = defs["envelope"]["properties"]
+    payload = defs[payload_key]["properties"]
     return frozenset(envelope.keys()) | frozenset(payload.keys())
 
 
