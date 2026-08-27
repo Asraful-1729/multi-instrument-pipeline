@@ -29,7 +29,7 @@ repos:
       # hash-verified).
       - id: mypy-strict
         name: mypy (strict)
-        entry: .venv/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
+        entry: .venv/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts backend
         language: system
         pass_filenames: false
         require_serial: true

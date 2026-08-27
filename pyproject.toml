@@ -10,6 +10,8 @@ dependencies = [
     "pydantic-settings==2.9.1",
     "structlog==25.4.0",
     "jsonschema==4.26.0",
+    "fastapi==0.141.1",
+    "uvicorn[standard]==0.52.4",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +24,7 @@ dev = [
     "pip-audit==2.10.1",
     "pre-commit==4.6.2",
     "pip-tools==7.6.1",
+    "httpx2==2.12.0",
 ]
 
 # No `orchestration` extra: apache-airflow==2.9.3, installed per its own
@@ -45,6 +48,7 @@ dev = [
     "pip-audit==2.10.1",
     "pre-commit==4.6.2",
     "pip-tools==7.6.1",
+    "httpx2==2.12.0",
 ]
 
 [build-system]
@@ -56,12 +60,12 @@ requires = ["setuptools>=78.1.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["connectors*", "pipeline*", "analysis*", "scripts*"]
+include = ["connectors*", "pipeline*", "analysis*", "scripts*", "backend*"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["connectors", "pipeline", "analysis", "scripts", "tests"]
+src = ["connectors", "pipeline", "analysis", "scripts", "backend", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -80,7 +84,7 @@ select = [
 ignore = ["E501"] # line length handled by formatter
 
 [tool.ruff.lint.isort]
-known-first-party = ["connectors", "pipeline", "analysis", "scripts"]
+known-first-party = ["connectors", "pipeline", "analysis", "scripts", "backend"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -103,7 +107,7 @@ warn_redundant_casts = true
 warn_no_return = true
 show_error_codes = true
 pretty = true
-packages = ["connectors", "pipeline", "analysis", "scripts"]
+packages = ["connectors", "pipeline", "analysis", "scripts", "backend"]
 
 [[tool.mypy.overrides]]
 module = ["polars.*"]
@@ -121,7 +125,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["connectors", "pipeline", "analysis", "scripts"]
+source = ["connectors", "pipeline", "analysis", "scripts", "backend"]
 branch = true
 
 [tool.coverage.report]

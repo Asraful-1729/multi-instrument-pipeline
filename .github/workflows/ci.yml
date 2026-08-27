@@ -36,7 +36,7 @@ jobs:
       # other real dependency, hash-verified.
       - run: pip install --require-hashes -r requirements-lock.txt
       - run: pip install -e . --no-deps
-      - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
+      - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts backend
 
   security:
     runs-on: ubuntu-latest

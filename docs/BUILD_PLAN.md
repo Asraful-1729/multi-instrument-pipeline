@@ -574,10 +574,30 @@ stage was built from.
       pure by showing it's byte-identical to `render_report`'s live-DB
       call when fed the same collected data. Full suite: 132 tests, 97.73%
       coverage.
-- [ ] `7.2` `backend/` (FastAPI) — read-only routes: `GET /api/report`,
-      `/api/ingestion-runs`, `/api/dead-letters`, `/api/join`. New pinned
-      deps `fastapi`, `uvicorn[standard]` (runtime), `httpx` (dev, for
-      `TestClient`); lock regenerated.
+- [x] `7.2` `backend/` (FastAPI, `fastapi==0.141.1`/`uvicorn[standard]==0.52.4`
+      runtime deps) — read-only routes: `GET /api/report`,
+      `/api/ingestion-runs`, `/api/dead-letters` (filterable by connector),
+      `/api/join` (summary + a bounded preview of matched/unmatched rows).
+      `backend/deps.py:get_db()` mirrors `pipeline.db`'s per-call-connection
+      pattern — no new pooling library. Every route is a plain `def`, not
+      `async def` (psycopg is sync; Starlette runs sync routes in a thread
+      pool automatically). Promoted the `clean_db` fixture from
+      `tests/pipeline/reports/test_data_quality.py` to `tests/conftest.py`
+      since `tests/backend/` needed it too. 9 new tests via FastAPI's real
+      `TestClient` (no mocking) against live Postgres — `backend/` at 100%
+      coverage. **Two things found and fixed while building this, not
+      glossed over**: (1) manually verified UUID/datetime values coming
+      back through Polars' `.to_dicts()` inside `dict[str, Any]`-typed
+      join-preview fields actually serialize correctly through
+      pydantic/FastAPI's JSON encoder before trusting it — they do; (2)
+      Starlette's `TestClient` warned that plain `httpx` is deprecated in
+      favor of `httpx2` — switched the dev dependency and confirmed the
+      warning is gone and all tests still pass, rather than shipping a
+      dependency that warns on every test run. Also caught that
+      `.pre-commit-config.yaml`'s and CI's mypy invocations didn't include
+      `backend` in the checked package list — pre-commit was reporting
+      green without ever having typechecked the new code; fixed both.
+      Lock regenerated. Full suite: 141 tests, 97.95% coverage.
 - [ ] `7.3` `backend/` action routes: `POST /api/actions/{migrate,
       generate-sample-data, run, reset}`. `reset` truncates all 6 tables —
       a real destructive action, documented as such.

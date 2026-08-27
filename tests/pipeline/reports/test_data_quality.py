@@ -4,9 +4,10 @@ Isolation strategy differs from the rest of this test suite: this report
 aggregates over entire tables by design (it reports on everything ever
 loaded, not one run), so there's no per-test tag to scope queries by the
 way other tests key off a unique source_file/run_date. Instead, the
-`clean_db` fixture truncates every data table before each test — safe
-because this runs against a dev/test Postgres, never production data, and
-necessary for exact, deterministic assertions on computed stats.
+`clean_db` fixture (tests/conftest.py) truncates every data table before
+each test — safe because this runs against a dev/test Postgres, never
+production data, and necessary for exact, deterministic assertions on
+computed stats.
 """
 
 from __future__ import annotations
@@ -25,23 +26,6 @@ from pipeline.config import Settings
 from pipeline.load import load_parse_result
 from pipeline.reports.data_quality import collect_report_data, main, render_markdown, render_report
 from scripts.generate_sample_data import generate
-
-_TABLES = (
-    "plate_reader_records",
-    "hplc_records",
-    "flow_cytometry_records",
-    "qpcr_records",
-    "dead_letters",
-    "ingestion_runs",
-)
-
-
-@pytest.fixture
-def clean_db(pg_conn: psycopg.Connection[Any]) -> psycopg.Connection[Any]:
-    with pg_conn.cursor() as cur:
-        cur.execute(f"TRUNCATE {', '.join(_TABLES)}")
-    pg_conn.commit()
-    return pg_conn
 
 
 @pytest.mark.integration
