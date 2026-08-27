@@ -407,11 +407,27 @@ one-command demo, the doc a non-engineer skims, the receipts that it's real.
       Reproduced in an isolated venv exactly matching CI's steps, fixed by
       installing `-e ".[dev]"` (matching the `test` job) instead of just
       `mypy`, and re-verified the fix in the same isolated venv.
-- [ ] `6.2` `Makefile` with at minimum: `install`, `up`/`down` (docker
-      compose), `lint`, `test`, `demo` (runs `up` → generates sample data →
-      runs every connector → loads → runs the cross-instrument join →
-      prints the data-quality report, end to end, against bundled synthetic
-      data only). `make demo` is the single command Stage 0's intro promises.
+- [x] `6.2` `Makefile`: `install`, `up`/`down` (docker compose, `--wait` for
+      the healthcheck), `lint`, `typecheck`, `test` (depends on `up` — the
+      full suite needs live Postgres for its `integration`-marked tests),
+      `demo`, `clean`. `demo` **resets the Postgres volume first**
+      (`docker compose down -v && up -d --wait`) — added `typecheck` as its
+      own target beyond what the task text asked for, since `lint` and
+      `typecheck` are genuinely separate concerns (ruff vs. mypy) and
+      `make lint` alone shouldn't silently skip type checking.
+      Deliberate design decision, not an accident: this pipeline's audit
+      trail is permanent by design (Stage 3), so without a reset, a second
+      `make demo` run would report on the *cumulative* history of every
+      past run mixed together, not that run's own data — confirmed
+      empirically by actually running it twice against an unreset database
+      first and watching the join match rate come out wrong (diluted by
+      unrelated historical rows) before adding the reset. `demo` runs
+      through `python -m pipeline run` (the real `pipeline.dag` DAG, not a
+      hand-rolled sequence of individual `pipeline load` calls that would
+      bypass Stage 5's orchestration layer). Verified end-to-end twice in a
+      row: byte-identical `docs/data_quality_report.md` output both times,
+      proving the reset genuinely makes the demo reproducible, not just
+      plausible-looking once.
 - [x] `6.3` `pipeline/reports/data_quality.py:render_report()` — per-connector
       records/dead-letters/dead-letter-rate/operator-known-rate,
       z-score-based outlier count on one representative numeric field per
@@ -477,3 +493,4 @@ next stage needs to know)_
 - 5.1–5.5 (2026-08-27): refactored `PARSERS` (connector→parser map) out of `pipeline/cli.py` into public `pipeline/load.py`, so `pipeline/dag.py` could reuse it without a third copy. Added `pipeline/alerting.py` (`send_failure_alert`, stdlib `urllib.request`) and `pipeline/freshness.py` (`check_data_freshness`) first, each independently tested at 100% coverage. **Then actually tried installing `apache-airflow==2.9.3`** (official constraints file) into this project's real `.venv` for task `5.1` — it broke `pydantic`/`pydantic-core` with a hard `ImportError` (confirmed: Airflow's constraints pin `typing-extensions==4.12.2`; `pydantic-core` needs `>=4.14.1`), taking down the whole test suite's collection. Reverted, rebuilt `.venv` clean, documented the incident in `docs/adr/0003-airflow-dependency-scope.md`, and updated `AGENTS.md`'s stack line to match reality. Built `pipeline/dag.py` instead as a framework-agnostic task graph (`Task`/`Dag` with cycle/duplicate/unknown-dep validation, `run_dag()` — dependency-ordered execution, per-task exponential-backoff retries, exactly-once alerting on final failure, no cascade to independent tasks). `build_pipeline_dag()`/`build_pipeline_callables()`/`run_pipeline()` wire up the real 9-task pipeline (freshness → ingest per connector → cross-instrument join). `TaskExecutionError` carries the specific failing file through to the alert without coupling the generic engine to per-connector business logic. 29 new tests across `test_dag.py` (structure, retry/backoff/skip/alert-once, two live-Postgres chaos tests satisfying `5.5` literally, an end-to-end `run_pipeline()` test) — `pipeline/dag.py` at 100% coverage. Full suite: 112 tests, 97.32% coverage. **Stage 5 complete.**
 - 6.1 (2026-08-27): `scripts/generate_sample_data.py` — deterministic synthetic exports for all four connectors, verified against every real parser (exact record/dead-letter counts asserted, not just "it ran"). Removed the two unused binary `.fcs` files (were never git-tracked). Added `scripts` to setuptools/mypy/coverage/ruff config alongside `connectors`/`pipeline`/`analysis`. **Found and fixed a real CI bug**: `typecheck` job installed only bare `mypy`, so every CI run since Stage 3's `plugins = ["pydantic.mypy"]` addition (commit `ebc232e`) has been failing with a plugin-import error — reproduced in an isolated venv, fixed to `pip install -e ".[dev]"` first, re-verified. 9 new tests, `scripts/generate_sample_data.py` at 100% coverage. Full suite: 121 tests, 97.45% coverage.
 - 6.3 (2026-08-27): `pipeline/reports/data_quality.py:render_report()` — per-connector completeness/dead-letter-rate/outlier stats, `4.5`'s join match rates, ingestion-run history, all queried live from Postgres. `docs/data_quality_report.md` gitignored (a snapshot, not a repo fact). **Found and fixed a real bug**: the cross-instrument join crashed with a Polars `SchemaError` on an empty-but-`Null`-typed side loaded fresh from Postgres — Stage 4/5's tests never hit this exact shape. Fixed by short-circuiting the join for a zero-row side; added a regression test reproducing the exact crash. Also numerically verified the outlier-detection test's dataset with `statistics.pstdev` before trusting it — a naive small-sample z-score is contaminated by the very outlier it's supposed to catch. 6 new tests, `pipeline/reports/data_quality.py` at 100% coverage. Full suite: 128 tests, 97.68% coverage.
+- 6.2 (2026-08-27): added `python -m pipeline run` (`pipeline/cli.py`) wiring the CLI to `pipeline.dag.run_pipeline()` — logs each task's outcome, exits non-zero on any task failure. 4 new tests. `Makefile` (`install`/`up`/`down`/`lint`/`typecheck`/`test`/`demo`/`clean`). `demo` resets the Postgres volume before running — confirmed necessary by actually running it twice unreset first and watching the join match rate come out diluted by prior history, then fixing it and re-verifying byte-identical report output on two consecutive clean runs. Full suite: 130 tests, 97.71% coverage. **Stage 6 acceptance criterion's core promise (clone, run one command, see the whole pipeline work) verified end-to-end, twice.**
