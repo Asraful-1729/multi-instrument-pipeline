@@ -624,8 +624,20 @@ stage was built from.
       directly against the running container rather than guessing,
       confirmed the blocked/blocking PIDs, then fixed by committing right
       after the read. Full suite: 145 tests, 97.99% coverage.
-- [ ] `7.4` `frontend/` (React + TypeScript + Vite) scaffold, API client,
-      types. Builds cleanly; `tsc --noEmit` clean.
+- [x] `7.4` (2026-08-27) `frontend/` (React 19.2.8 + TypeScript 6.0.2 + Vite
+      8.2.2) scaffold via `npm create vite@latest -- --template react-ts`,
+      exact-pinned (no `^`/`~` ranges) to match the Python side's discipline.
+      `src/types.ts` mirrors `backend/schemas.py` by hand (no shared
+      codegen between the two — a backend schema change must be reflected
+      here manually); `src/api.ts` is a thin `fetch` wrapper with one
+      function per backend route, `ApiError` carrying the HTTP status.
+      `tsconfig.app.json` gets `strict: true` (mirrors mypy `--strict`).
+      Vite dev server proxies `/api` to `localhost:8000` so the SPA can use
+      relative paths without CORS in dev, same as nginx will in production
+      (`7.7`). Removed the template's default demo assets/styles/copy —
+      `App.tsx` is a placeholder; real views land in `7.5`. `npm run
+      build`/`typecheck`/`lint` all clean; Python suite untouched (145
+      tests, 97.99% coverage; `pre-commit run --all-files` green).
 - [ ] `7.5` Frontend read views: per-connector stats/outliers, join panel,
       dead-letters table, run history. `dataviz` skill loaded before
       building the stat/table components.
