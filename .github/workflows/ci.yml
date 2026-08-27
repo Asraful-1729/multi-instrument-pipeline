@@ -32,6 +32,19 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # Audits every installed package (this project's pins + their
+      # transitive dependencies) against the PyPA advisory database —
+      # flag known CVEs before a client's security review does (task 6.5).
+      - run: pip install -e ".[dev]"
+      - run: pip-audit
+
   test:
     runs-on: ubuntu-latest
     services:

@@ -1,4 +1,4 @@
-.PHONY: install up down lint typecheck test demo clean
+.PHONY: install up down lint typecheck test security demo clean
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -32,6 +32,12 @@ typecheck:
 # includes the `integration`-marked tests that need it.
 test: up
 	$(VENV)/bin/pytest --cov --cov-report=term-missing
+
+# Dependency vulnerability scan (BUILD_PLAN task 6.5) — audits every
+# installed package (this project's pins plus their transitive
+# dependencies) against the PyPA advisory database.
+security:
+	$(VENV)/bin/pip-audit
 
 # The one-command, clone-and-run demo (BUILD_PLAN Stage 6 acceptance
 # criterion). Resets the Postgres volume first: without that, a second

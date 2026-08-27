@@ -472,9 +472,20 @@ one-command demo, the doc a non-engineer skims, the receipts that it's real.
       follow-ups (row-number lineage, join's `run_date`-only scoping,
       no live orchestrator) so a reviewer finds them here first, not by
       discovering them independently.
-- [ ] `6.5` Dependency vulnerability scan (`pip-audit` or equivalent) as a CI
-      job — flag known CVEs in pinned dependencies before a client's
-      security review does.
+- [x] `6.5` `pip-audit` as its own CI job (`security`) and `make security`.
+      **This wasn't a no-op check-the-box addition** — running it for the
+      first time against this project's actual resolved environment found
+      8 real, currently-known vulnerabilities: `pytest==8.4.1`
+      (`PYSEC-2026-1845`) and `setuptools==65.5.0` (4 separate CVEs,
+      `PYSEC-2022-43012`/`PYSEC-2025-49`/`PYSEC-2026-1918`/`PYSEC-2026-3447`
+      — bundled by plain `python -m venv`, never an explicit pin). Fixed
+      both: bumped `pytest` to `9.0.3` (verified the full 130-test suite
+      still passes unchanged — no breaking-change fallout from the major
+      version bump) and raised the `[build-system]` `setuptools` floor to
+      `>=78.1.1`. Re-ran `pip-audit` after both fixes: zero known
+      vulnerabilities, confirmed clean before wiring it into CI as a
+      normal (blocking) step — `pip-audit`'s own exit code already fails
+      the build on any finding, no extra CI configuration needed for that.
 - [ ] `6.6` `CHANGELOG.md`; tag release `v1.0.0` once `6.1`–`6.5` and every
       earlier stage's acceptance criteria are met.
 
@@ -506,3 +517,4 @@ next stage needs to know)_
 - 6.3 (2026-08-27): `pipeline/reports/data_quality.py:render_report()` — per-connector completeness/dead-letter-rate/outlier stats, `4.5`'s join match rates, ingestion-run history, all queried live from Postgres. `docs/data_quality_report.md` gitignored (a snapshot, not a repo fact). **Found and fixed a real bug**: the cross-instrument join crashed with a Polars `SchemaError` on an empty-but-`Null`-typed side loaded fresh from Postgres — Stage 4/5's tests never hit this exact shape. Fixed by short-circuiting the join for a zero-row side; added a regression test reproducing the exact crash. Also numerically verified the outlier-detection test's dataset with `statistics.pstdev` before trusting it — a naive small-sample z-score is contaminated by the very outlier it's supposed to catch. 6 new tests, `pipeline/reports/data_quality.py` at 100% coverage. Full suite: 128 tests, 97.68% coverage.
 - 6.2 (2026-08-27): added `python -m pipeline run` (`pipeline/cli.py`) wiring the CLI to `pipeline.dag.run_pipeline()` — logs each task's outcome, exits non-zero on any task failure. 4 new tests. `Makefile` (`install`/`up`/`down`/`lint`/`typecheck`/`test`/`demo`/`clean`). `demo` resets the Postgres volume before running — confirmed necessary by actually running it twice unreset first and watching the join match rate come out diluted by prior history, then fixing it and re-verifying byte-identical report output on two consecutive clean runs. Full suite: 130 tests, 97.71% coverage. **Stage 6 acceptance criterion's core promise (clone, run one command, see the whole pipeline work) verified end-to-end, twice.**
 - 6.4 (2026-08-27): `README.md` — buyer-language problem/guarantee framing, mermaid architecture diagram (every box is real, tested code, cross-checked against what's actually built), exact `make install && make demo` commands, links to all three ADRs + `docs/schema_decisions.md`, and a "Known, deliberate gaps" section listing the three tracked follow-ups up front.
+- 6.5 (2026-08-27): `make security` / CI `security` job running `pip-audit`. Running it for real (not just wiring it and assuming clean) found 8 actual known vulnerabilities: `pytest==8.4.1` and 4 CVEs in a never-explicitly-pinned `setuptools==65.5.0` bundled by plain `venv` creation. Fixed: `pytest` bumped to `9.0.3` (full 130-test suite re-verified passing, no breakage from the major-version jump), `[build-system]` setuptools floor raised to `>=78.1.1`. Re-ran `pip-audit` clean before wiring into CI. Full suite still 130 tests, 97.71% coverage.

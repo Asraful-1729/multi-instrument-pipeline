@@ -14,11 +14,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest==8.4.1",
+    "pytest==9.0.3",
     "pytest-cov==7.0.0",
     "ruff==0.12.7",
     "mypy==1.18.2",
     "types-jsonschema==4.26.0.20260518",
+    "pip-audit==2.10.1",
 ]
 
 # No `orchestration` extra: apache-airflow==2.9.3, installed per its own
@@ -34,15 +35,20 @@ dev = [
 # aware installers) that read dependency-groups instead of extras.
 [dependency-groups]
 dev = [
-    "pytest==8.4.1",
+    "pytest==9.0.3",
     "pytest-cov==7.0.0",
     "ruff==0.12.7",
     "mypy==1.18.2",
     "types-jsonschema==4.26.0.20260518",
+    "pip-audit==2.10.1",
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+# >=78.1.1: the floor used to be >=68, but the version this venv's plain
+# `python -m venv` bundled (65.5.0) has multiple known CVEs
+# (PYSEC-2022-43012, PYSEC-2025-49, PYSEC-2026-1918, PYSEC-2026-3447) —
+# found by `make security` (task 6.5), fixed by raising this floor.
+requires = ["setuptools>=78.1.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
