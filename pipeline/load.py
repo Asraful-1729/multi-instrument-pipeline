@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +29,10 @@ import polars as pl
 import psycopg
 import structlog
 
+from connectors.flow_cytometry.parser import parse_flow_cytometry_export
+from connectors.hplc.parser import parse_hplc_report
+from connectors.plate_reader.parser import parse_plate_reader_csv
+from connectors.qpcr.parser import parse_qpcr_csv
 from pipeline.config import Settings
 
 logger = structlog.get_logger(__name__)
@@ -136,6 +140,18 @@ _CONNECTOR_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
             "ingested_at",
         ),
     ),
+}
+
+# connector name -> its parse function. Public (used by pipeline.cli and
+# pipeline.dag, not just this module) — explicit, not auto-detected from
+# file extension/content: several connectors' raw formats are plain text
+# with no reliable distinguishing signature, so guessing would be fragile
+# in exactly the way AGENTS.md's "no silent failure" standard rules out.
+PARSERS: dict[str, Callable[[Path], ParseResultLike]] = {
+    "plate_reader": parse_plate_reader_csv,
+    "hplc": parse_hplc_report,
+    "flow_cytometry": parse_flow_cytometry_export,
+    "qpcr": parse_qpcr_csv,
 }
 
 

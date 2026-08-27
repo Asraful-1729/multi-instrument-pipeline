@@ -9,31 +9,15 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import structlog
 
-from connectors.flow_cytometry.parser import parse_flow_cytometry_export
-from connectors.hplc.parser import parse_hplc_report
-from connectors.plate_reader.parser import parse_plate_reader_csv
-from connectors.qpcr.parser import parse_qpcr_csv
 from pipeline.config import Settings
 from pipeline.db import apply_migrations, get_connection
-from pipeline.load import ParseResultLike, load_parse_result
+from pipeline.load import PARSERS, load_parse_result
 
 logger = structlog.get_logger(__name__)
-
-# connector name -> its parse function. Explicit, not auto-detected from
-# file extension/content: several connectors' raw formats are plain text
-# with no reliable distinguishing signature, so guessing would be fragile
-# in exactly the way AGENTS.md's "no silent failure" standard rules out.
-_PARSERS: dict[str, Callable[[Path], ParseResultLike]] = {
-    "plate_reader": parse_plate_reader_csv,
-    "hplc": parse_hplc_report,
-    "flow_cytometry": parse_flow_cytometry_export,
-    "qpcr": parse_qpcr_csv,
-}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -49,7 +33,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "load", help="Parse a source file with one connector and load it into Postgres + Parquet."
     )
     load_parser.add_argument(
-        "connector", choices=sorted(_PARSERS), help="Which connector to parse the file with."
+        "connector", choices=sorted(PARSERS), help="Which connector to parse the file with."
     )
     load_parser.add_argument("path", type=Path, help="Path to the raw source file.")
 
@@ -80,7 +64,7 @@ def _cmd_load(connector: str, path: Path) -> int:
     conn = get_connection(settings)
     try:
         apply_migrations(conn)
-        parse_fn = _PARSERS[connector]
+        parse_fn = PARSERS[connector]
         result = parse_fn(path)
         summary = load_parse_result(conn, connector, result, settings=settings)
     except Exception:
