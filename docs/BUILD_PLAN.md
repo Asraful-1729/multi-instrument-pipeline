@@ -688,10 +688,37 @@ stage was built from.
       papering over. Full frontend suite: 6 files, 14 tests, all clean;
       `typecheck`/`build`/`lint` all clean; Python suite unaffected (145
       tests, 97.99% coverage; `pre-commit run --all-files` green).
-- [ ] `7.7` Docker wiring: `backend`/`frontend` Dockerfiles (frontend:
-      multi-stage node build → nginx), both under a `webapp` compose
-      profile so today's `make up`/`test`/`demo` are unaffected;
-      `make dashboard` target.
+- [x] `7.7` (2026-08-27) Docker wiring: `backend/Dockerfile` (editable
+      install, not a wheel — `pipeline/db.py` locates `db/migrations/`
+      relative to its own file path, which only resolves correctly against
+      the source-tree layout copied into the image); `frontend/Dockerfile`
+      (multi-stage: `node` build → `nginx`, `nginx.conf` proxies `/api` to
+      the `backend` service). Both base images (`python:3.11-slim`,
+      `node:20-slim`, `nginx:1.27-alpine`) pinned to a digest, same
+      reproducibility rationale as `docker-compose.yml`'s existing Postgres
+      pin. `backend`/`frontend` compose services live under a `webapp`
+      profile so `make up`/`test`/`demo` are provably unaffected — verified
+      by actually running the full Python suite afterward (145 tests,
+      97.99% coverage) rather than assuming profile scoping is enough on
+      its own. `make dashboard` target; host ports configurable
+      (`BACKEND_PORT`/`FRONTEND_PORT`) since `8000` collided with an
+      unrelated container already running on this machine during
+      verification — real evidence a hardcoded port would have been a
+      genuine rough edge, not a hypothetical one. **Actually built and ran
+      the whole stack**, not just the Dockerfiles in isolation: `make
+      dashboard`, then exercised the complete `reset → migrate →
+      generate-sample-data → run → report` action cycle through the nginx
+      proxy end-to-end against real Postgres — all five calls returned
+      correct data. Also added a `frontend` CI job (typecheck/lint/test/
+      build via `npm ci`) — the same category of gap as `7.2`'s and `7.3`'s
+      "components exist but aren't in the automated checks" findings,
+      caught by inspecting CI rather than assuming Stage 7 work was already
+      covered; also found and fixed the Makefile's own `typecheck` target
+      still missing `backend` (pre-commit and CI already had it since
+      `7.2`, the Makefile target was the one place that hadn't been
+      updated). **No headless browser in this environment**, so this is
+      still curl-level verification of the containerized stack, not a
+      visual click-through — that remains `7.9`.
 - [ ] `7.8` Docs: `AGENTS.md` directory structure, `README.md` "Dashboard"
       section (incl. the "no auth, local/demo only" caveat stated
       plainly), `CHANGELOG.md` `[1.1.0]`.

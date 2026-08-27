@@ -25,5 +25,36 @@ services:
       retries: 10
       start_period: 10s
 
+  # Dashboard (BUILD_PLAN Stage 7) — both services live under the `webapp`
+  # profile, so plain `docker compose up`/`make up` (used by `make test`/
+  # `make demo`) is completely unaffected; `make dashboard` opts in.
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    profiles: ["webapp"]
+    container_name: multi_instrument_backend
+    environment:
+      # Overrides .env's localhost-oriented DATABASE_URL: inside the
+      # compose network Postgres is reachable at the service name `db`,
+      # not `localhost`.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pipeline}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pipeline}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+    profiles: ["webapp"]
+    container_name: multi_instrument_frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:

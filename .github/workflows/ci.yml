@@ -89,3 +89,22 @@ jobs:
         with:
           files: coverage.xml
           fail_ci_if_error: false
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # `npm ci`, not `npm install`: installs exactly what package-lock.json
+      # pins, same reproducibility bar as the Python side's hash-verified
+      # lock install.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build

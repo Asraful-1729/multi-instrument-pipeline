@@ -1,4 +1,4 @@
-.PHONY: install lock up down lint typecheck test security demo clean
+.PHONY: install lock up down lint typecheck test security demo dashboard clean
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -44,7 +44,7 @@ lint:
 	$(VENV)/bin/ruff format --check .
 
 typecheck:
-	$(VENV)/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
+	$(VENV)/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts backend
 
 # Needs Postgres up: the full suite (unlike pre-commit's fast subset)
 # includes the `integration`-marked tests that need it.
@@ -79,6 +79,17 @@ demo:
 	@echo "==> docs/data_quality_report.md:"
 	@echo
 	@cat docs/data_quality_report.md
+
+# Brings up the dashboard (BUILD_PLAN Stage 7): Postgres, the FastAPI
+# backend, and the built React/Vite frontend served by nginx — all under
+# the `webapp` compose profile, so this never runs unless asked for.
+# If 8000/8080 are already taken on your machine, override with e.g.
+# `BACKEND_PORT=8123 FRONTEND_PORT=8181 make dashboard`.
+dashboard:
+	docker compose --profile webapp up -d --build --wait
+	@echo
+	@echo "==> Dashboard ready: http://localhost:$${FRONTEND_PORT:-8080}"
+	@echo "==> Backend API directly: http://localhost:$${BACKEND_PORT:-8000}"
 
 # Local-dev convenience: wipe generated/demo state (never anything
 # version-controlled — all of these are already gitignored).
