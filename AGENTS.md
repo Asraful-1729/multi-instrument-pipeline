@@ -10,6 +10,11 @@ specific image digest, not the floating `16` tag) · Parquet on object
 storage (bulk data) · pytest · ruff + mypy (strict) · Docker Compose (local
 infra)
 
+**Dashboard (Stage 7):** FastAPI + uvicorn (`backend/`) · React + TypeScript
++ Vite (`frontend/`) · Vitest + Testing Library. Both compose services live
+under the `webapp` profile (`make dashboard`) — optional, no auth, local/
+demo scope only, same as the rest of this project.
+
 **Reproducibility:** `pyproject.toml`'s `==` pins cover this project's
 direct dependencies; `requirements-lock.txt` (generated via `make lock`,
 installed via `make install`) hash-pins the entire transitive tree on top
@@ -31,7 +36,9 @@ connectors/<instrument>/{parser.py, schema_map.py}
 schema/harmonized_record_v{N}.json
 pipeline/{load.py, dag.py, alerting.py}
 analysis/
-tests/ (mirrors source tree 1:1)
+backend/ (FastAPI dashboard API — routes/, schemas.py, deps.py)
+frontend/ (React/TS/Vite dashboard SPA — src/components/, api.ts, types.ts)
+tests/ (mirrors source tree 1:1; frontend has its own *.test.tsx alongside components)
 docs/adr/ (architecture decision records)
 BUILD_PLAN.md
 ```

@@ -719,9 +719,11 @@ stage was built from.
       updated). **No headless browser in this environment**, so this is
       still curl-level verification of the containerized stack, not a
       visual click-through — that remains `7.9`.
-- [ ] `7.8` Docs: `AGENTS.md` directory structure, `README.md` "Dashboard"
-      section (incl. the "no auth, local/demo only" caveat stated
-      plainly), `CHANGELOG.md` `[1.1.0]`.
+- [x] `7.8` (2026-08-27) `AGENTS.md`: stack line + directory-structure
+      block updated for `backend/`/`frontend/`. `README.md`: new
+      "Dashboard" section (`make dashboard`, port-override env vars, the
+      "no auth" caveat stated plainly, not buried) plus a matching bullet
+      in "Known, deliberate gaps". `CHANGELOG.md` `[1.1.0]` entry.
 - [ ] `7.9` End-to-end browser verification of `make dashboard` — a real
       click-through (Reset → Generate Sample Data → Run Pipeline →
       confirm every view updates), not just passing tests. Re-verify

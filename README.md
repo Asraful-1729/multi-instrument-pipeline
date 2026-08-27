@@ -150,6 +150,30 @@ Other useful targets: `make up`/`make down` (just the Postgres container),
 integration tests against live Postgres), `make clean` (wipe local demo
 state — nothing version-controlled is touched).
 
+## Dashboard
+
+A web dashboard (FastAPI backend + React/TypeScript/Vite frontend, see
+`backend/` and `frontend/`) visualizes what `make demo` prints as Markdown,
+and can trigger the same actions from the browser: apply migrations,
+generate sample data, run the pipeline, and reset all demo data.
+
+```bash
+make dashboard   # http://localhost:8080 (backend directly: :8000)
+```
+
+Requires Docker only — the frontend is built inside its own container, so
+no local Node install is needed just to run it (Node 20+ is only needed
+for local frontend development; see `frontend/README.md`). Both services
+run under a `webapp` Compose profile, so this is entirely opt-in: plain
+`docker compose up`/`make up`/`make test`/`make demo` never build or start
+them. If `8000`/`8080` are already taken, override with
+`BACKEND_PORT=8123 FRONTEND_PORT=8181 make dashboard`.
+
+**No authentication.** Same local/demo scope as the rest of this project
+(see "Known, deliberate gaps" below) — anyone who can reach the port can
+trigger a full data reset. Don't expose this beyond localhost/a trusted
+network as-is.
+
 Once running, the CLI works directly too:
 
 ```bash
@@ -193,3 +217,6 @@ Flagged here rather than discovered by a reviewer later:
   backoff, alerting, dependency ordering), not a live scheduler — see ADR
   0003 for why, and for what wiring it into a real orchestrator later
   would take.
+- The dashboard (`backend/`, `frontend/`) has no authentication and no
+  rate limiting — anyone who can reach it can trigger a full data reset.
+  Stated plainly above, not discovered by opening a port scanner.

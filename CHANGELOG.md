@@ -5,6 +5,60 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); see
 [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full task-by-task build
 history, including every decision, gap, and bug found along the way.
 
+## [1.1.0] — 2026-08-27
+
+Web dashboard, requested as new scope beyond the original `docs/BUILD_PLAN.md`
+Stages 0–6 (`v1.0.0`/`v1.0.1`). Tracked as Stage 7.
+
+### Added
+
+- **`backend/`** (FastAPI + uvicorn) — read routes (`GET /api/report`,
+  `/api/ingestion-runs`, `/api/dead-letters`, `/api/join`) reusing the
+  existing report/join query logic directly (no duplicated business logic
+  between the CLI and the API), and action routes (`POST
+  /api/actions/{migrate,generate-sample-data,run,reset}`), each a thin
+  wrapper over an already-tested pipeline function. `reset` is a real
+  destructive action (truncates every data table), documented as such.
+- **`frontend/`** (React + TypeScript + Vite) — an `OverviewStats` view
+  (per-connector stats + headline stat tiles), a `JoinPanel` (match rates +
+  bounded matched/unmatched previews), a filterable `DeadLettersTable`, a
+  `RunHistoryTable` with a status pill, and an `ActionsPanel` wired to every
+  backend action (with an inline confirm/cancel step before `reset`, not a
+  plain button). Built against the same reference color palette used
+  elsewhere for status colors (fixed, never themed) and chart chrome.
+- **Docker wiring** — `backend/Dockerfile` (editable install, matching
+  `pipeline/db.py`'s source-tree-relative migration lookup) and
+  `frontend/Dockerfile` (multi-stage `node` build → `nginx`, proxying
+  `/api` to the backend). Both new compose services live under a `webapp`
+  profile, so `make up`/`test`/`demo` are unaffected. `make dashboard`
+  brings the whole stack up; host ports are configurable
+  (`BACKEND_PORT`/`FRONTEND_PORT`).
+- A `frontend` CI job (`typecheck`/`lint`/`test`/`build` via `npm ci`),
+  matching the existing per-package CI jobs on the Python side.
+
+### Fixed along the way (not hidden — see `docs/BUILD_PLAN.md` for detail)
+
+- The Makefile's own `typecheck` target was still missing `backend` in its
+  mypy invocation, even though pre-commit and CI already had it — the same
+  category of "component exists but isn't checked everywhere" gap found
+  twice already in Stage 7.
+- A cross-test pollution bug in the frontend's Vitest setup: `globals:
+  false` meant Testing Library's own `afterEach(cleanup)` auto-registration
+  never ran, so renders from earlier tests in the same file stayed mounted.
+- `jsdom@30`'s `undici` dependency requires Node ≥22 and fails outright on
+  Node 20 (`webidl.util.markAsUncloneable is not a function`) —
+  `@testing-library/jest-dom@7.0.1` has the same requirement, and `6.10.0`
+  is a broken release per its own npm deprecation notice. Pinned
+  `jsdom@27.4.0` and `@testing-library/jest-dom@6.9.1` instead.
+
+### Known, deliberate gaps (tracked, not silently dropped)
+
+- The dashboard has no authentication and no rate limiting — local/demo
+  scope only, stated plainly in the README, not discovered later.
+
+See the README's ["Dashboard"](README.md#dashboard) section and
+`docs/BUILD_PLAN.md`'s Stage 7 working notes for full context.
+
 ## [1.0.1] — 2026-08-27
 
 Reproducibility hardening, requested as a direct follow-up to `v1.0.0`.
