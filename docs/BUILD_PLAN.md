@@ -550,3 +550,57 @@ next stage needs to know)_
   rebuilt, locked `.venv` and the digest-pinned Postgres. Folded
   `pre-commit` and `pip-tools` themselves into the locked `dev` extra too
   (previously an unlocked, separate install step). `v1.0.1` tagged.
+
+---
+
+## Stage 7 — Web Dashboard
+**Goal:** a real frontend on top of the pipeline — a dashboard that
+visualizes what's already built (report, dead-letters, join, run history)
+and can trigger pipeline actions (run the DAG, regenerate sample data,
+reset demo state), as a first-class, tested, committed part of this repo.
+New scope beyond the original Stages 0–6 (shipped as `v1.0.0`/`v1.0.1`),
+requested directly by the user. Full design in the approved plan this
+stage was built from.
+
+- [x] `7.1` Refactored `pipeline/reports/data_quality.py`: split
+      `collect_report_data(conn) -> ReportData` (query only) from
+      `render_markdown(data) -> str` (pure formatting, no DB access).
+      `render_report()` is now a one-line wrapper over both, so all 6
+      pre-existing tests kept passing unchanged. This is what lets the
+      backend API (`7.2`) reuse the exact same query logic the CLI's
+      Markdown report already used, instead of duplicating it. 2 new
+      tests: `collect_report_data`'s structured output matches known
+      generated-sample-data counts exactly; `render_markdown` is proven
+      pure by showing it's byte-identical to `render_report`'s live-DB
+      call when fed the same collected data. Full suite: 132 tests, 97.73%
+      coverage.
+- [ ] `7.2` `backend/` (FastAPI) — read-only routes: `GET /api/report`,
+      `/api/ingestion-runs`, `/api/dead-letters`, `/api/join`. New pinned
+      deps `fastapi`, `uvicorn[standard]` (runtime), `httpx` (dev, for
+      `TestClient`); lock regenerated.
+- [ ] `7.3` `backend/` action routes: `POST /api/actions/{migrate,
+      generate-sample-data, run, reset}`. `reset` truncates all 6 tables —
+      a real destructive action, documented as such.
+- [ ] `7.4` `frontend/` (React + TypeScript + Vite) scaffold, API client,
+      types. Builds cleanly; `tsc --noEmit` clean.
+- [ ] `7.5` Frontend read views: per-connector stats/outliers, join panel,
+      dead-letters table, run history. `dataviz` skill loaded before
+      building the stat/table components.
+- [ ] `7.6` Frontend actions panel wired to the backend's action routes,
+      with a confirmation dialog before `reset`.
+- [ ] `7.7` Docker wiring: `backend`/`frontend` Dockerfiles (frontend:
+      multi-stage node build → nginx), both under a `webapp` compose
+      profile so today's `make up`/`test`/`demo` are unaffected;
+      `make dashboard` target.
+- [ ] `7.8` Docs: `AGENTS.md` directory structure, `README.md` "Dashboard"
+      section (incl. the "no auth, local/demo only" caveat stated
+      plainly), `CHANGELOG.md` `[1.1.0]`.
+- [ ] `7.9` End-to-end browser verification of `make dashboard` — a real
+      click-through (Reset → Generate Sample Data → Run Pipeline →
+      confirm every view updates), not just passing tests. Re-verify
+      `make lint`/`typecheck`/`security`/`test`/`demo` still green. Version
+      bump to `1.1.0`, tag.
+
+**Acceptance criteria:** `make dashboard` brings up a working dashboard
+that reads real pipeline state and can trigger a real pipeline run from
+the browser, with none of the existing CLI/Makefile flows disturbed.

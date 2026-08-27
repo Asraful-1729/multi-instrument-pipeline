@@ -23,7 +23,7 @@ from connectors.plate_reader.parser import parse_plate_reader_csv
 from connectors.qpcr.parser import parse_qpcr_csv
 from pipeline.config import Settings
 from pipeline.load import load_parse_result
-from pipeline.reports.data_quality import main, render_report
+from pipeline.reports.data_quality import collect_report_data, main, render_markdown, render_report
 from scripts.generate_sample_data import generate
 
 _TABLES = (
@@ -163,3 +163,57 @@ def test_main_writes_the_report_to_the_given_out_path(
     assert exit_code == 0
     assert out_path.exists()
     assert "# Data Quality Report" in out_path.read_text()
+
+
+@pytest.mark.integration
+def test_collect_report_data_returns_structured_data_matching_generated_sample(
+    clean_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """The query/format split: collect_report_data() must return the same
+    underlying facts render_report()'s Markdown asserts elsewhere, as
+    structured data a JSON API consumer can use directly."""
+    generate(tmp_path)
+    settings = Settings(processed_data_dir=tmp_path / "processed")
+    load_parse_result(
+        clean_db,
+        "plate_reader",
+        parse_plate_reader_csv(tmp_path / "plate_reader" / "plate_reader_run1.csv"),
+        settings=settings,
+    )
+    load_parse_result(
+        clean_db, "qpcr", parse_qpcr_csv(tmp_path / "qpcr" / "qpcr_run1.csv"), settings=settings
+    )
+
+    data = collect_report_data(clean_db)
+
+    stats_by_connector = {s.connector: s for s in data.stats}
+    assert set(stats_by_connector) == {"plate_reader", "hplc", "flow_cytometry", "qpcr"}
+    assert stats_by_connector["plate_reader"].records == 9
+    assert stats_by_connector["plate_reader"].dead_letters == 3
+    assert stats_by_connector["qpcr"].records == 14
+    assert stats_by_connector["qpcr"].null_numeric_count == 2
+
+    assert data.run_summary["plate_reader"] == {"success": 1}
+    assert data.run_summary["qpcr"] == {"success": 1}
+
+    assert data.join_result.matched.height == 14
+    assert data.join_result.unmatched_plate_reader.height == 2
+    assert data.join_result.unmatched_qpcr.height == 2
+
+
+@pytest.mark.integration
+def test_render_markdown_is_pure_and_equivalent_to_render_report(
+    clean_db: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """render_markdown() takes already-collected data and does no DB
+    access of its own — feeding it the same ReportData collect_report_data
+    produces must be byte-identical to calling render_report() directly."""
+    csv_path = tmp_path / "plate.csv"
+    csv_path.write_text("well_id,absorbance,wavelength,timestamp\nA1,0.5,450,2026-01-15T00:00:00\n")
+    settings = Settings(processed_data_dir=tmp_path / "processed")
+    load_parse_result(clean_db, "plate_reader", parse_plate_reader_csv(csv_path), settings=settings)
+
+    fixed_time = collect_report_data(clean_db).generated_at
+    data = collect_report_data(clean_db, generated_at=fixed_time)
+
+    assert render_markdown(data) == render_report(clean_db, generated_at=fixed_time)
