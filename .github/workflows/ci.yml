@@ -25,8 +25,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install mypy==1.18.2
-      - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis
+      # Not just `pip install mypy` — [tool.mypy].plugins loads pydantic.mypy,
+      # which needs pydantic importable in mypy's own environment, not just
+      # the code being checked. Installing the project + dev deps (like the
+      # test job already does) covers that and every other real dependency.
+      - run: pip install -e ".[dev]"
+      - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
 
   test:
     runs-on: ubuntu-latest

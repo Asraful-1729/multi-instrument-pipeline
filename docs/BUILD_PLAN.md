@@ -378,15 +378,35 @@ rather than a hypothetical concern.
 **Goal:** this is what actually gets shown to a prospective client — the
 one-command demo, the doc a non-engineer skims, the receipts that it's real.
 
-- [ ] `6.1` `scripts/generate_sample_data.py` — deterministic synthetic data
-      generator producing realistic-but-fake exports for all four
-      connectors (including intentionally-malformed rows and an
-      intentionally-mismatched-join case for `4.4`). Replaces the "redact
-      real data" approach from the original plan with "never have real data
-      in the first place" — simpler and provably safe. The two binary
-      `.fcs` files in `data/raw/flow_cytometry/` get resolved per `1.3`/`2.4`
-      here too (kept only if `1.3`'s naming/scope decision keeps them
-      relevant; removed otherwise).
+- [x] `6.1` `scripts/generate_sample_data.py` — deterministic (hardcoded
+      content, no RNG, no current-date/time — byte-identical output on
+      every run) synthetic exports for all four connectors, verified
+      against every connector's *real* parser, not just written and
+      assumed correct: exact expected record/dead-letter counts and reasons
+      are asserted in `tests/scripts/test_generate_sample_data.py`, so a
+      future connector change that would silently break `make demo` gets
+      caught. Every connector has at least one dead-lettered row. Removed
+      the two unused binary `.fcs` reference files from
+      `data/raw/flow_cytometry/` per the `1.3`/`2.4` decision (they were
+      never actually committed to git — `data/raw/*` is gitignored — so
+      this was a local cleanup, not a git operation). plate_reader and qpcr
+      share wells A1-A6 and `run_date`, producing real cross-instrument
+      matches; well A7/A8 (plate_reader-only) and H12 (qpcr-only) are the
+      intentional `4.4`-style join mismatches, verified to actually produce
+      non-trivial match rates and non-empty unmatched reports in both
+      directions, not just implemented and hoped to work. Added `scripts`
+      to the same tooling coverage as `connectors`/`pipeline`/`analysis`
+      (setuptools packages, mypy `packages`, coverage `source`, ruff
+      `known-first-party`) rather than leaving it unchecked.
+      **Also fixed a real, verified CI bug found in the process**: CI's
+      `typecheck` job has installed only bare `mypy` since Stage 3 added
+      `plugins = ["pydantic.mypy"]` to `[tool.mypy]` — that plugin needs
+      `pydantic` importable in mypy's own environment, so every CI run of
+      that job since commit `ebc232e` has been failing with `Error
+      importing plugin "pydantic.mypy": No module named 'pydantic'`.
+      Reproduced in an isolated venv exactly matching CI's steps, fixed by
+      installing `-e ".[dev]"` (matching the `test` job) instead of just
+      `mypy`, and re-verified the fix in the same isolated venv.
 - [ ] `6.2` `Makefile` with at minimum: `install`, `up`/`down` (docker
       compose), `lint`, `test`, `demo` (runs `up` → generates sample data →
       runs every connector → loads → runs the cross-instrument join →
@@ -431,3 +451,4 @@ next stage needs to know)_
 - 3.4 (2026-08-26): `pipeline/cli.py` (`main()`, `migrate`/`load` subcommands via `argparse`) + `pipeline/__main__.py`. `load` takes an explicit `<connector>` argument rather than inferring it from `<path>` alone — several connectors' raw formats are plain text with no reliable auto-detectable signature. `tests/pipeline/test_cli.py` (6 tests): bad connector choice (argparse exit 2), missing source file, `migrate` runs cleanly, happy-path load via the CLI, a real connector-level failure exits 1 without an uncaught traceback, and a genuine subprocess test of `python -m pipeline migrate` (proves the actual documented entrypoint works, not just the `main()` function in-process). That subprocess test means `pipeline/__main__.py` shows 0% in the coverage report — coverage.py doesn't instrument a spawned subprocess without extra `sitecustomize` wiring not worth adding for 3 lines — a tooling blind spot, not an untested path. Added `[tool.coverage.report].exclude_also` for `if __name__ == "__main__":` guards generally. **Stage 3 complete** (one flagged gap carried forward, see `3.5`). Full suite: 73 tests, 96.21% coverage.
 - 4.1–4.5 (2026-08-26): finalized the `4.1` join-key decision in `docs/schema_decisions.md`, correcting an imprecision from Stage 2's version of that note (`instrument` can't be a join/scoping condition — the two connectors' `instrument` values are two different physical devices, never equal). `analysis/cross_instrument_join.py`: `join_plate_reader_qpcr()` (pure Polars, `well_id == well_position` + matching `run_date`, `how="anti"` for both unmatched directions, two independent match rates computed off distinct input rows via `with_row_index` so fan-out doesn't inflate them past 100%), plus `load_plate_reader_records()`/`load_qpcr_records()` to pull real data from Postgres. Promoted the `pg_conn` fixture from `tests/pipeline/conftest.py` to a shared `tests/conftest.py` since `tests/analysis/` needed it too (pytest conftest fixtures don't cross sibling-directory boundaries). `tests/analysis/test_cross_instrument_join.py` (10 tests, all fast/non-integration — the join logic itself has no DB dependency) + `tests/analysis/test_cross_instrument_join_integration.py` (1 test, live Postgres: real connector parse → `pipeline.load` → this join, end to end). Full suite: 84 tests, 96.39% coverage, `analysis/cross_instrument_join.py` at 100%.
 - 5.1–5.5 (2026-08-27): refactored `PARSERS` (connector→parser map) out of `pipeline/cli.py` into public `pipeline/load.py`, so `pipeline/dag.py` could reuse it without a third copy. Added `pipeline/alerting.py` (`send_failure_alert`, stdlib `urllib.request`) and `pipeline/freshness.py` (`check_data_freshness`) first, each independently tested at 100% coverage. **Then actually tried installing `apache-airflow==2.9.3`** (official constraints file) into this project's real `.venv` for task `5.1` — it broke `pydantic`/`pydantic-core` with a hard `ImportError` (confirmed: Airflow's constraints pin `typing-extensions==4.12.2`; `pydantic-core` needs `>=4.14.1`), taking down the whole test suite's collection. Reverted, rebuilt `.venv` clean, documented the incident in `docs/adr/0003-airflow-dependency-scope.md`, and updated `AGENTS.md`'s stack line to match reality. Built `pipeline/dag.py` instead as a framework-agnostic task graph (`Task`/`Dag` with cycle/duplicate/unknown-dep validation, `run_dag()` — dependency-ordered execution, per-task exponential-backoff retries, exactly-once alerting on final failure, no cascade to independent tasks). `build_pipeline_dag()`/`build_pipeline_callables()`/`run_pipeline()` wire up the real 9-task pipeline (freshness → ingest per connector → cross-instrument join). `TaskExecutionError` carries the specific failing file through to the alert without coupling the generic engine to per-connector business logic. 29 new tests across `test_dag.py` (structure, retry/backoff/skip/alert-once, two live-Postgres chaos tests satisfying `5.5` literally, an end-to-end `run_pipeline()` test) — `pipeline/dag.py` at 100% coverage. Full suite: 112 tests, 97.32% coverage. **Stage 5 complete.**
+- 6.1 (2026-08-27): `scripts/generate_sample_data.py` — deterministic synthetic exports for all four connectors, verified against every real parser (exact record/dead-letter counts asserted, not just "it ran"). Removed the two unused binary `.fcs` files (were never git-tracked). Added `scripts` to setuptools/mypy/coverage/ruff config alongside `connectors`/`pipeline`/`analysis`. **Found and fixed a real CI bug**: `typecheck` job installed only bare `mypy`, so every CI run since Stage 3's `plugins = ["pydantic.mypy"]` addition (commit `ebc232e`) has been failing with a plugin-import error — reproduced in an isolated venv, fixed to `pip install -e ".[dev]"` first, re-verified. 9 new tests, `scripts/generate_sample_data.py` at 100% coverage. Full suite: 121 tests, 97.45% coverage.

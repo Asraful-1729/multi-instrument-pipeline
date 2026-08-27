@@ -28,7 +28,7 @@ repos:
       # Create it with: python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"
       - id: mypy-strict
         name: mypy (strict)
-        entry: .venv/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis
+        entry: .venv/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
         language: system
         pass_filenames: false
         require_serial: true

@@ -46,12 +46,12 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["connectors*", "pipeline*", "analysis*"]
+include = ["connectors*", "pipeline*", "analysis*", "scripts*"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["connectors", "pipeline", "analysis", "tests"]
+src = ["connectors", "pipeline", "analysis", "scripts", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -70,7 +70,7 @@ select = [
 ignore = ["E501"] # line length handled by formatter
 
 [tool.ruff.lint.isort]
-known-first-party = ["connectors", "pipeline", "analysis"]
+known-first-party = ["connectors", "pipeline", "analysis", "scripts"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -93,7 +93,7 @@ warn_redundant_casts = true
 warn_no_return = true
 show_error_codes = true
 pretty = true
-packages = ["connectors", "pipeline", "analysis"]
+packages = ["connectors", "pipeline", "analysis", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["polars.*"]
@@ -111,7 +111,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["connectors", "pipeline", "analysis"]
+source = ["connectors", "pipeline", "analysis", "scripts"]
 branch = true
 
 [tool.coverage.report]
