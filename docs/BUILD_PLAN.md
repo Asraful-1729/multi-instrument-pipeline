@@ -664,8 +664,30 @@ stage was built from.
       `jsdom@27.4.0` instead; `@testing-library/jest-dom@7.0.1` also
       requires Node >=22, and `6.10.0` is a broken release per its own
       npm deprecation notice — pinned the recommended `6.9.1`.
-- [ ] `7.6` Frontend actions panel wired to the backend's action routes,
-      with a confirmation dialog before `reset`.
+- [x] `7.6` (2026-08-27) `ActionsPanel`: buttons for migrate, generate
+      sample data, and run pipeline call their route directly; `reset`
+      instead swaps in an inline confirm/cancel row (no browser
+      `window.confirm` — stays consistent with the rest of the UI and is
+      trivially testable) before ever calling the destructive endpoint.
+      Every action reports success/failure inline; only a successful,
+      non-destructive-surprise outcome (migrate/generate/reset succeeding,
+      or run actually completing — `succeeded: false` counts as a
+      reportable failure, not a silent one) calls `onActionComplete`,
+      which bumps `App.tsx`'s `refreshKey` so every read view (`7.5`)
+      re-fetches. 4 new tests. **Caught a real cross-test pollution bug
+      while writing them**: `vite.config.ts`'s `test.globals: false` means
+      Testing Library's own `afterEach(cleanup)` auto-registration (it
+      looks for a global `afterEach`) never ran, so renders from earlier
+      tests in the same file were still mounted — a `getByRole` query
+      against `Reset demo data` failed with "multiple elements found"
+      because 3 renders had piled up in the same document. Fixed by
+      calling `afterEach(cleanup)` explicitly in `setupTests.ts` — this
+      also means the `7.5` tests were silently passing under the same
+      leaked-render conditions with no ill effect only because each of
+      those tests happened not to collide; worth knowing, not just
+      papering over. Full frontend suite: 6 files, 14 tests, all clean;
+      `typecheck`/`build`/`lint` all clean; Python suite unaffected (145
+      tests, 97.99% coverage; `pre-commit run --all-files` green).
 - [ ] `7.7` Docker wiring: `backend`/`frontend` Dockerfiles (frontend:
       multi-stage node build → nginx), both under a `webapp` compose
       profile so today's `make up`/`test`/`demo` are unaffected;
