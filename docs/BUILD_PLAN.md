@@ -374,7 +374,7 @@ rather than a hypothetical concern.
 
 ---
 
-## Stage 6 — Client-Facing Packaging
+## Stage 6 — Client-Facing Packaging — **done**
 **Goal:** this is what actually gets shown to a prospective client — the
 one-command demo, the doc a non-engineer skims, the receipts that it's real.
 
@@ -486,15 +486,21 @@ one-command demo, the doc a non-engineer skims, the receipts that it's real.
       vulnerabilities, confirmed clean before wiring it into CI as a
       normal (blocking) step — `pip-audit`'s own exit code already fails
       the build on any finding, no extra CI configuration needed for that.
-- [ ] `6.6` `CHANGELOG.md`; tag release `v1.0.0` once `6.1`–`6.5` and every
-      earlier stage's acceptance criteria are met.
+- [x] `6.6` `CHANGELOG.md` — release notes for `v1.0.0`: what was added,
+      what was found and fixed along the way (not hidden), and the three
+      known, deliberate gaps. Version bumped to `1.0.0` in `pyproject.toml`.
+      Tag applied once every check below was re-verified fresh, not
+      assumed from earlier in the session: `make lint`, `make typecheck`,
+      `make security`, `make test` (130 tests, 97.71% coverage), and
+      `make demo` end-to-end one final time, all green.
 
 **Acceptance criteria:** a technical reviewer with no prior context clones
 the repo and runs `make demo`, and within a few minutes sees all four
 connectors parse synthetic data, load into Postgres with full lineage, the
 cross-instrument join run with an unmatched report, and a generated data
 quality report — with zero real/proprietary instrument files anywhere in
-the repo.
+the repo. **Met and verified twice in a row** (task `6.2`'s note):
+byte-identical report output on consecutive clean runs.
 
 ---
 
@@ -518,3 +524,4 @@ next stage needs to know)_
 - 6.2 (2026-08-27): added `python -m pipeline run` (`pipeline/cli.py`) wiring the CLI to `pipeline.dag.run_pipeline()` — logs each task's outcome, exits non-zero on any task failure. 4 new tests. `Makefile` (`install`/`up`/`down`/`lint`/`typecheck`/`test`/`demo`/`clean`). `demo` resets the Postgres volume before running — confirmed necessary by actually running it twice unreset first and watching the join match rate come out diluted by prior history, then fixing it and re-verifying byte-identical report output on two consecutive clean runs. Full suite: 130 tests, 97.71% coverage. **Stage 6 acceptance criterion's core promise (clone, run one command, see the whole pipeline work) verified end-to-end, twice.**
 - 6.4 (2026-08-27): `README.md` — buyer-language problem/guarantee framing, mermaid architecture diagram (every box is real, tested code, cross-checked against what's actually built), exact `make install && make demo` commands, links to all three ADRs + `docs/schema_decisions.md`, and a "Known, deliberate gaps" section listing the three tracked follow-ups up front.
 - 6.5 (2026-08-27): `make security` / CI `security` job running `pip-audit`. Running it for real (not just wiring it and assuming clean) found 8 actual known vulnerabilities: `pytest==8.4.1` and 4 CVEs in a never-explicitly-pinned `setuptools==65.5.0` bundled by plain `venv` creation. Fixed: `pytest` bumped to `9.0.3` (full 130-test suite re-verified passing, no breakage from the major-version jump), `[build-system]` setuptools floor raised to `>=78.1.1`. Re-ran `pip-audit` clean before wiring into CI. Full suite still 130 tests, 97.71% coverage.
+- 6.6 (2026-08-27): `CHANGELOG.md`, version bumped to `1.0.0`. Final fresh (not assumed) re-verification of everything before tagging: `make lint`, `make typecheck`, `make security` — all clean; `make test` — 130 passed, 97.71% coverage; `make demo` — full pipeline end to end against synthetic data, correct report output. **All six stages of `docs/BUILD_PLAN.md` complete. `v1.0.0` tagged.**

@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to this project are documented here. Format loosely
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); see
+[`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full task-by-task build
+history, including every decision, gap, and bug found along the way.
+
+## [1.0.0] — 2026-08-27
+
+First tagged release. A complete, tested, one-command-demoable pipeline
+from four raw instrument export formats to a queryable, versioned,
+auditable dataset, with a real cross-instrument analysis and an
+orchestration layer that retries, alerts, and never corrupts prior state on
+a task failure.
+
+### Added
+
+- **Connectors** for plate reader, HPLC, flow cytometry (text-export
+  format), and qPCR raw exports — each with documented malformed-input
+  behavior and a dead-letter path that never crashes a batch or drops a row
+  silently.
+- **`schema/harmonized_record_v1.json`** — one versioned JSON Schema all
+  four connectors write into, with a shared envelope and a structurally
+  discriminated payload per connector. Immutable and additive-only from
+  here forward ([ADR 0001](docs/adr/0001-record-schema-versioning.md)).
+- **Postgres + Parquet loading** (`pipeline/load.py`) with full lineage
+  (source file, schema version, ingestion run), idempotent upserts (a
+  re-loaded file never duplicates rows), and a two-phase transaction so a
+  crash mid-load leaves a durable audit trail instead of vanishing.
+- **Cross-instrument join** (`analysis/cross_instrument_join.py`) — plate
+  reader × qPCR by well, with an explicit unmatched report in both
+  directions, not a silent inner join.
+- **Orchestration** (`pipeline/dag.py`) — a framework-agnostic DAG engine
+  (dependency ordering, exponential-backoff retries, alerting exactly once
+  per ultimately-failed task, no cascade into unrelated tasks). Not
+  Airflow — see [ADR 0003](docs/adr/0003-airflow-dependency-scope.md) for
+  why, backed by a reproduced dependency-breakage incident, not a
+  hypothetical concern.
+- **Failure alerting** (`pipeline/alerting.py`) and **data-freshness
+  checks** (`pipeline/freshness.py`).
+- **`pipeline/reports/data_quality.py`** — a generated (never hand-edited)
+  Markdown report: per-connector completeness, dead-letter rate, outlier
+  detection, join match rates, and ingestion-run history.
+- **`scripts/generate_sample_data.py`** — deterministic synthetic exports
+  for all four connectors, including deliberately malformed rows and a
+  deliberate cross-instrument mismatch, so the demo never needs real or
+  proprietary instrument data.
+- **`Makefile`** (`install`, `up`/`down`, `lint`, `typecheck`, `test`,
+  `security`, `demo`, `clean`) and a **CI workflow** (lint, typecheck, a
+  dependency vulnerability scan, and the full test suite against a live
+  Postgres service).
+- **CLI** (`python -m pipeline migrate|load|run`) and
+  `python -m pipeline.reports.data_quality`.
+
+### Fixed along the way (not hidden — see `docs/BUILD_PLAN.md` for detail)
+
+- CI's `typecheck` job had been failing since the `pydantic.mypy` plugin
+  was added, because it never installed `pydantic` itself.
+- `pip install -e ".[dev]"` silently installed zero dev tools before the
+  matching `[project.optional-dependencies]` extra was added (only a
+  `[dependency-groups]` entry existed).
+- `analysis.cross_instrument_join`'s join crashed with a Polars
+  `SchemaError` on a genuinely empty, `Null`-typed side loaded fresh from
+  Postgres.
+- Two `pip-audit`-flagged CVEs (`pytest==8.4.1`, and four in an
+  implicitly-bundled `setuptools==65.5.0`) — patched and re-verified clean.
+
+### Known, deliberate gaps (tracked, not silently dropped)
+
+- Lineage traces a loaded row to its exact source file and schema version,
+  not to a numeric source row number — no connector's harmonized output
+  carries one through today.
+- The cross-instrument join's `run_date`-only scoping can't distinguish two
+  different plates run on the same day.
+- `pipeline/dag.py` has no live orchestrator wired up by design (see ADR
+  0003); a production deployment still needs an adapter layer.
+
+See the README's ["Known, deliberate gaps"](README.md#known-deliberate-gaps)
+section and `docs/BUILD_PLAN.md`'s working notes for full context on each.
