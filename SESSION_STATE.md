@@ -1,13 +1,13 @@
 # SESSION_STATE.md — Compact state (update on every compaction)
 
 ## Objective
-Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–4 done. Next: Stage 5 (Orchestration & Reliability).
+Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–5 done. Next: Stage 6 (Client-Facing Packaging).
 
 ## Environment
 - Repo: `/home/storage/jonaid/projects/multi-instrument_raw_data`
-- Python 3.11 venv: `.venv/` in repo root (dev box default python is 3.12; pyproject pins `>=3.11,<3.12`). Create with `python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"`.
+- Python 3.11 venv: `.venv/` in repo root (dev box default python is 3.12; pyproject pins `>=3.11,<3.12`). Create with `python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"` (then `pip install pre-commit==4.6.2` separately — it's not in the `dev` extra). **Do not** additionally `pip install apache-airflow` into this venv — see Key Decisions below; it will break `pydantic`.
 - pre-commit 4.6.2; detect-secrets 1.5.0
-- Git: `main`, latest commit `41c57e0` (+ uncommitted Stage 4 work pending commit)
+- Git: `main`, latest commit `2e10884` (+ uncommitted Stage 5 work pending commit)
 - Build agent: Claude Code (previously opencode + local llama.cpp model; that setup has been removed — `opencode.json` deleted, `.pre-commit-config.yaml` now points at the repo-local `.venv` instead of an external scratch-dir venv).
 - **Local Postgres for integration tests**: `.env` (gitignored) + `docker compose up -d` brings up Postgres 16 on `localhost:5432`. Integration tests (`pytest -m integration`, or the full suite with no `-m` filter) need it running and `.env` sourced into the shell (`set -a; source .env; set +a`) — pydantic-settings reads `DATABASE_URL` from there. CI does this itself via a Postgres service container; it doesn't need local `.env`.
 
@@ -23,7 +23,8 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–4 done. Next: Stage 5 (Or
 - **3.2, 3.3, 3.5** (2026-08-26): `pipeline/load.py:load_parse_result()` — two-phase transaction, row-hash idempotent upsert (excludes `ingested_at`), one Parquet file per run. Public `ParseResultLike`/`DeadLetterLike` Protocols (property-based, for frozen-dataclass + list-invariance reasons). **Gap flagged**: no "row number" traceability for successfully-loaded records (only dead-letters have one) — schema v2 territory, not fixed here. Commit `acd0322`.
 - **3.4** (2026-08-26): `pipeline/cli.py` + `pipeline/__main__.py` — `python -m pipeline migrate` / `load <connector> <path>`. Explicit `<connector>` arg (no format auto-detection). 6 CLI tests incl. a real subprocess run of the entrypoint. Stage 3 complete overall.
 - **4.1–4.5** (2026-08-26): finalized join-key decision (`well_id == well_position`, scoped to `run_date` only — corrected an "instrument"-scoping imprecision from the Stage 2 note in the same pass). `analysis/cross_instrument_join.py`: `join_plate_reader_qpcr()` (pure Polars, no DB dependency for the logic itself), `load_plate_reader_records()`/`load_qpcr_records()` for real Postgres data. Promoted `pg_conn` fixture to top-level `tests/conftest.py` (sibling test dirs don't share a nested conftest). 10 unit tests + 1 live-Postgres end-to-end test. Stage 4 complete.
-- Full suite: 84 tests, 96.39% cov.
+- **5.1–5.5** (2026-08-27): `pipeline/alerting.py` (`send_failure_alert`, stdlib `urllib.request`) and `pipeline/freshness.py` (`check_data_freshness`), each 100% covered. **Actually installed `apache-airflow==2.9.3`** (official constraints file) into this project's real `.venv` for task 5.1 — it broke `pydantic`/`pydantic-core` with a hard `ImportError`, taking down the whole test suite. Reverted, documented in `docs/adr/0003-airflow-dependency-scope.md`, updated `AGENTS.md`'s stack line. Built `pipeline/dag.py` as a framework-agnostic task graph instead (`Task`/`Dag` w/ validation, `run_dag()`: dependency order, per-task exponential-backoff retries, exactly-once alerting on final failure, no cascade). `build_pipeline_dag()`/`build_pipeline_callables()`/`run_pipeline()` wire up the real 9-task pipeline. 29 new tests (incl. 2 live-Postgres chaos tests satisfying `5.5`), `pipeline/dag.py` at 100% coverage. Stage 5 complete.
+- Full suite: 112 tests, 97.32% cov.
 
 ## Key Decisions / Gotchas
 - Polars empty CSV → `None`; `_cell_str()` normalizes.
@@ -42,12 +43,16 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–4 done. Next: Stage 5 (Or
 - Loader is a two-phase transaction: `ingestion_runs` row committed as `'running'` *before* any record loads, so a crash leaves a durable `'failed'` audit row instead of the run vanishing.
 - CLI's `load` subcommand takes an explicit `<connector>` argument — no format auto-detection (several raw formats are plain text with no reliable signature).
 - Coverage: `pipeline/__main__.py` shows 0% despite being genuinely tested (subprocess test) — coverage.py doesn't instrument spawned subprocesses without extra wiring. `[tool.coverage.report].exclude_also` now also excludes `if __name__ == "__main__":` guards generally.
+- **`apache-airflow==2.9.3` cannot be installed into this project's venv** — its official constraints file forces `typing-extensions==4.12.2`, which breaks `pydantic-core`/`pydantic` (needs `>=4.14.1`) with a hard `ImportError`. Confirmed by actually doing it. `pipeline/dag.py` has zero orchestration-framework dependency instead — see ADR 0003.
+- Building even one Airflow `DAG` object (no scheduler, just construction) writes to `~/airflow/logs/` unprompted unless `AIRFLOW_HOME` is set first — moot now since Airflow isn't a dependency, but worth remembering if this decision is ever revisited.
+- `pipeline/dag.py`'s `_ingest` re-scans its whole connector directory every run rather than tracking "already processed" files — relies entirely on Stage 3's idempotent load to make re-processing safe. A retry after fixing a bad file just re-runs the whole task.
 
 ## Next Steps
-1. Stage 5 (Orchestration & Reliability): `pipeline/dag.py` (Airflow DAG or a documented lighter-weight alternative — decide and record, per BUILD_PLAN's own scope-check note), retry policy, `pipeline/alerting.py`, data-freshness check, chaos test.
-2. Known gaps to eventually close (not urgent, both flagged in BUILD_PLAN/schema_decisions, not hidden):
+1. Stage 6 (Client-Facing Packaging): `scripts/generate_sample_data.py` (synthetic data, replaces the two unused binary `.fcs` files flagged back in Stage 1/2), `Makefile` (`make demo`), `pipeline/reports/data_quality.py`, `README.md`, dependency vulnerability scan in CI, `CHANGELOG.md` + `v1.0.0` tag.
+2. Known gaps to eventually close (not urgent, all flagged in BUILD_PLAN/schema_decisions, not hidden):
    - Row-number lineage traceability for successfully-loaded records needs a schema v2 field addition across all four connectors.
    - Cross-instrument join's `run_date`-only scoping can't distinguish two different plates run the same day — no batch/plate ID in the schema.
+   - `pipeline/dag.py` has no real orchestrator wired up (by design, see ADR 0003) — a production deployment still needs an adapter layer (or a simple cron/systemd timer calling `pipeline.dag.run_pipeline()`).
 
 ## Relevant Files
 - `connectors/{plate_reader,hplc,flow_cytometry,qpcr}/{parser.py,schema_map.py}`
@@ -55,9 +60,9 @@ Complete pipeline per `docs/BUILD_PLAN.md`. Stages 0–4 done. Next: Stage 5 (Or
 - `schema/harmonized_record_v1.json`
 - `tests/schema/{test_harmonized_schema.py,test_schema_map_sync.py}`
 - `docs/schema_decisions.md`
-- `db/migrations/0001_init.sql`, `pipeline/{config,db,load,cli,__main__}.py`
+- `db/migrations/0001_init.sql`, `pipeline/{config,db,load,cli,__main__,alerting,freshness,dag}.py`
 - `analysis/cross_instrument_join.py`
-- `tests/conftest.py` (shared `pg_conn` fixture), `tests/pipeline/{test_db,test_load,test_cli}.py`, `tests/analysis/{test_cross_instrument_join,test_cross_instrument_join_integration}.py`
-- `docs/BUILD_PLAN.md` — Stages 0–4 checked off
-- `docs/adr/0001-record-schema-versioning.md`, `docs/adr/0002-migration-tooling.md`
+- `tests/conftest.py` (shared `pg_conn` fixture), `tests/pipeline/{test_db,test_load,test_cli,test_alerting,test_freshness,test_dag}.py`, `tests/analysis/{test_cross_instrument_join,test_cross_instrument_join_integration}.py`
+- `docs/BUILD_PLAN.md` — Stages 0–5 checked off
+- `docs/adr/0001-record-schema-versioning.md`, `docs/adr/0002-migration-tooling.md`, `docs/adr/0003-airflow-dependency-scope.md`
 - `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `AGENTS.md`

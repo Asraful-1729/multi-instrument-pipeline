@@ -6,7 +6,16 @@ something a skeptical R&D-IT reviewer will read.
 ## Stack (pinned)
 Python 3.11 · Polars (primary) / pandas (only where a library forces it) ·
 Postgres 16 (metadata + queryable store) · Parquet on object storage (bulk data) ·
-Airflow 2.9 (orchestration) · pytest · ruff + mypy (strict) · Docker Compose (local infra)
+pytest · ruff + mypy (strict) · Docker Compose (local infra)
+
+**Orchestration:** not Airflow. `apache-airflow==2.9.3`, installed per its
+own official constraints file, was evaluated and rejected — it forces
+`typing-extensions` down to a version that breaks this project's actual
+`pydantic`/`pydantic-core` install with a hard `ImportError`, confirmed by
+actually installing it. `pipeline/dag.py` is instead a framework-agnostic
+task graph (retries, exponential backoff, dependency ordering, failure
+alerting) with no orchestration runtime dependency. See
+`docs/adr/0003-airflow-dependency-scope.md`.
 
 ## Directory structure (do not restructure without updating this file)
 ```

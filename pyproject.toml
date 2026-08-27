@@ -21,6 +21,15 @@ dev = [
     "types-jsonschema==4.26.0.20260518",
 ]
 
+# No `orchestration` extra: apache-airflow==2.9.3, installed per its own
+# official constraints file (the only supported way to install it), forces
+# typing-extensions down to 4.12.2 — which breaks this project's actual
+# pydantic/pydantic-core install (they require typing-extensions>=4.14.1)
+# with a hard ImportError, not just a pip-check warning. Verified by
+# actually installing it, not assumed. See
+# docs/adr/0003-airflow-dependency-scope.md for the full story and the
+# framework-agnostic pipeline/dag.py this led to instead.
+
 # Mirrors [project.optional-dependencies].dev for tools (e.g. uv, PEP 735
 # aware installers) that read dependency-groups instead of extras.
 [dependency-groups]
