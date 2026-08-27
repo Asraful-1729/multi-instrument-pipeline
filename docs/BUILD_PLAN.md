@@ -308,12 +308,32 @@ story a client actually pays for.
       full local Airflow (via an optional `docker-compose` profile) earns
       its complexity here, and record that decision.
 - [ ] `5.2` Retry policy per task: exponential backoff, max 3 attempts.
-- [ ] `5.3` `pipeline/alerting.py` — failure notification (Slack webhook or
-      equivalent generic HTTP webhook) on task failure. Payload includes
-      which file/record caused it and the `run_id`, so an on-call person
-      doesn't have to go spelunking in logs.
-- [ ] `5.4` Data-freshness check: DAG fails loudly if expected source data
-      hasn't arrived within a configured SLA window.
+- [x] `5.3` `pipeline/alerting.py:send_failure_alert()` — generic HTTP
+      webhook (Slack-compatible `{"text": ...}` payload), stdlib
+      `urllib.request` rather than a new `requests`/`httpx` dependency for
+      one JSON POST. **Deviation from the literal task text, documented**:
+      the payload does not carry the exact `run_id` — that UUID is
+      generated inside `pipeline.load.load_parse_result`'s local scope and
+      isn't available at the call site that raises this alert. Instead the
+      alert embeds a ready-to-run SQL query against `ingestion_runs` that
+      finds the exact failed run for (connector, source_file) — arguably
+      more actionable than a bare UUID, and satisfies the underlying goal
+      ("doesn't have to go spelunking in logs") without adding brittle
+      coupling between `pipeline.dag` and `pipeline.load`'s internals.
+      Never raises (a failing alert-delivery must not mask or escalate the
+      real failure it's reporting — critical for Airflow's
+      `on_failure_callback`, where a raising callback creates a second,
+      confusing failure). Caught a real bug while testing: `urlopen()`
+      raises `HTTPError` for any non-2xx response rather than returning an
+      inspectable bad status, which made the original "check `response.status`"
+      branch dead code — fixed to catch `HTTPError` specifically. 5 tests,
+      100% coverage, against a real local HTTP server (not a mocked one).
+- [x] `5.4` `pipeline/freshness.py:check_data_freshness()` — raises
+      `DataFreshnessError` if a directory has zero files or its newest file
+      exceeds the configured SLA (`DATA_FRESHNESS_SLA_HOURS`, default 24h).
+      Plain, Airflow-independent function — directly unit-testable (7 tests,
+      100% coverage, deterministic via `os.utime`) without any orchestration
+      machinery; `pipeline.dag` wires it into a task.
 - [ ] `5.5` Chaos test: intentionally feed one malformed instrument export
       mid-run; confirm the DAG fails that task gracefully, alerts (`5.3`
       fires), and — because `3.3`'s idempotent transactional load already
