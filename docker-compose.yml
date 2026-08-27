@@ -1,6 +1,14 @@
 services:
   db:
-    image: postgres:16
+    # Pinned to a specific digest, not the floating `16` tag, for
+    # reproducibility: `postgres:16` can point to a different build over
+    # time as new patch releases ship. This digest is PostgreSQL 16.15
+    # (Debian 16.15-1.pgdg13+2), pinned 2026-08-27.
+    # To bump deliberately: `docker pull postgres:16`, then
+    # `docker inspect postgres:16 --format '{{index .RepoDigests 0}}'`,
+    # and update this line (and .github/workflows/ci.yml's matching
+    # pin) together.
+    image: postgres@sha256:c1b3783309b6499c795eed7c20135a1a4d25cae1b575c3d52c6f536129a1b109
     container_name: multi_instrument_db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-pipeline}

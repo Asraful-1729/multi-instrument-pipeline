@@ -25,7 +25,8 @@ repos:
       # mypy strict over the source packages (config in pyproject.toml).
       # Uses the repo-local .venv explicitly because the system python may be
       # a different minor version than the >=3.11,<3.12 pin in pyproject.toml.
-      # Create it with: python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+      # Create it with `make install` (installs from requirements-lock.txt,
+      # hash-verified).
       - id: mypy-strict
         name: mypy (strict)
         entry: .venv/bin/mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts

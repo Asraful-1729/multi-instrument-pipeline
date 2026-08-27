@@ -5,8 +5,16 @@ something a skeptical R&D-IT reviewer will read.
 
 ## Stack (pinned)
 Python 3.11 · Polars (primary) / pandas (only where a library forces it) ·
-Postgres 16 (metadata + queryable store) · Parquet on object storage (bulk data) ·
-pytest · ruff + mypy (strict) · Docker Compose (local infra)
+Postgres 16 (metadata + queryable store; `docker-compose.yml` pins a
+specific image digest, not the floating `16` tag) · Parquet on object
+storage (bulk data) · pytest · ruff + mypy (strict) · Docker Compose (local
+infra)
+
+**Reproducibility:** `pyproject.toml`'s `==` pins cover this project's
+direct dependencies; `requirements-lock.txt` (generated via `make lock`,
+installed via `make install`) hash-pins the entire transitive tree on top
+of that. Never hand-edit the lock file — regenerate it after any
+`pyproject.toml` dependency change.
 
 **Orchestration:** not Airflow. `apache-airflow==2.9.3`, installed per its
 own official constraints file, was evaluated and rejected — it forces

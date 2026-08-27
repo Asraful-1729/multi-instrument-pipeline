@@ -1,4 +1,4 @@
-.PHONY: install up down lint typecheck test security demo clean
+.PHONY: install lock up down lint typecheck test security demo clean
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -8,12 +8,30 @@ PIP := $(VENV)/bin/pip
 # `demo`/`lint`/`test` intentionally don't depend on it, matching a normal
 # "set up once, run repeatedly" workflow rather than reinstalling on every
 # invocation.
+#
+# Installs from requirements-lock.txt (hash-verified: `pip` refuses to
+# install anything whose downloaded file doesn't match the pinned hash),
+# not from pyproject.toml's `==` pins directly — those pin this project's
+# direct dependencies exactly, but leave *transitive* dependencies free to
+# resolve differently over time. The lock file pins and hash-verifies the
+# entire installed tree, direct and transitive alike.
 install:
 	python3.11 -m venv $(VENV)
 	$(PIP) install --upgrade pip
-	$(PIP) install -e ".[dev]"
-	$(PIP) install pre-commit==4.6.2
+	$(PIP) install --require-hashes -r requirements-lock.txt
+	$(PIP) install -e . --no-deps
 	$(VENV)/bin/pre-commit install
+
+# Regenerate requirements-lock.txt after changing pyproject.toml's
+# dependencies. Note: pip-compile's own auto-generated header comment in
+# the output claims `--no-index` even though this command doesn't pass
+# it and does hit PyPI for real (verified with `-v`: it logs
+# "https://pypi.org/simple" and "Collecting <pkg> (from ...)" for every
+# package) — a known pip-tools cosmetic quirk in the header, not a sign
+# the lock was resolved offline from whatever happened to be cached.
+lock:
+	$(VENV)/bin/pip-compile --extra=dev --generate-hashes --allow-unsafe \
+		--output-file=requirements-lock.txt pyproject.toml
 
 up:
 	docker compose up -d --wait

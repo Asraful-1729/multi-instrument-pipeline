@@ -14,7 +14,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install ruff==0.12.7
+      # Installs from requirements-lock.txt (hash-verified), not a bare
+      # `pip install ruff==...` — every job uses the same locked,
+      # hash-checked dependency tree for full reproducibility, not just
+      # the ones that happen to need more than one package.
+      - run: pip install --require-hashes -r requirements-lock.txt
+      - run: pip install -e . --no-deps
       - run: ruff check .
       - run: ruff format --check .
 
@@ -27,9 +32,10 @@ jobs:
           python-version: "3.11"
       # Not just `pip install mypy` — [tool.mypy].plugins loads pydantic.mypy,
       # which needs pydantic importable in mypy's own environment, not just
-      # the code being checked. Installing the project + dev deps (like the
-      # test job already does) covers that and every other real dependency.
-      - run: pip install -e ".[dev]"
+      # the code being checked. The locked install covers that and every
+      # other real dependency, hash-verified.
+      - run: pip install --require-hashes -r requirements-lock.txt
+      - run: pip install -e . --no-deps
       - run: mypy --strict --config-file pyproject.toml connectors pipeline analysis scripts
 
   security:
@@ -42,14 +48,17 @@ jobs:
       # Audits every installed package (this project's pins + their
       # transitive dependencies) against the PyPA advisory database —
       # flag known CVEs before a client's security review does (task 6.5).
-      - run: pip install -e ".[dev]"
+      - run: pip install --require-hashes -r requirements-lock.txt
+      - run: pip install -e . --no-deps
       - run: pip-audit
 
   test:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Pinned to the same digest as docker-compose.yml (PostgreSQL
+        # 16.15) — see that file's comment for how to bump both together.
+        image: postgres@sha256:c1b3783309b6499c795eed7c20135a1a4d25cae1b575c3d52c6f536129a1b109
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -73,7 +82,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
+      - run: pip install --require-hashes -r requirements-lock.txt
+      - run: pip install -e . --no-deps
       - run: pytest --cov --cov-report=xml --cov-report=term-missing
       - uses: codecov/codecov-action@v4
         with:

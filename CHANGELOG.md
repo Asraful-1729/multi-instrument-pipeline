@@ -5,6 +5,34 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); see
 [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full task-by-task build
 history, including every decision, gap, and bug found along the way.
 
+## [1.0.1] — 2026-08-27
+
+Reproducibility hardening, requested as a direct follow-up to `v1.0.0`.
+
+### Added
+
+- **`requirements-lock.txt`** — hash-verified lock of the entire installed
+  dependency tree (direct and transitive), generated via `pip-tools`
+  (`make lock`). `pyproject.toml`'s `==` pins cover this project's own
+  direct dependencies exactly, but left transitive dependencies free to
+  resolve differently over time; the lock file closes that gap. `make
+  install` and every CI job now install via `pip install --require-hashes`
+  against the lock, not `pip install -e ".[dev]"` directly.
+- **Postgres pinned to a specific image digest**
+  (`postgres@sha256:c1b3783309b6499c795eed7c20135a1a4d25cae1b575c3d52c6f536129a1b109`,
+  PostgreSQL 16.15) in both `docker-compose.yml` and CI's `test` job,
+  replacing the floating `postgres:16` tag.
+- `pre-commit` and `pip-tools` themselves are now part of the locked `dev`
+  extra, rather than a separate unlocked `pip install` step.
+
+### Verified
+
+- A hash-verified install from the lock file, in a completely fresh venv,
+  followed by `pip check`, `mypy --strict`, and the full 130-test suite —
+  all passing identically to the pre-existing (unlocked) environment.
+- `make lint`/`typecheck`/`security`/`test`/`demo`, re-run against the
+  rebuilt, locked `.venv` and the digest-pinned Postgres.
+
 ## [1.0.0] — 2026-08-27
 
 First tagged release. A complete, tested, one-command-demoable pipeline

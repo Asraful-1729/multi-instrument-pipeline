@@ -126,6 +126,16 @@ make demo                     # resets Postgres, generates synthetic data,
                                # runs the full pipeline, prints the report
 ```
 
+`make install` installs from [`requirements-lock.txt`](requirements-lock.txt),
+not directly from `pyproject.toml`'s `==` pins: those pin this project's own
+dependencies exactly, but leave *transitive* dependencies free to resolve
+differently over time. The lock file, hash-verified on install (`pip`
+refuses anything whose downloaded file doesn't match the pinned hash), pins
+the entire installed tree. Regenerate it after changing `pyproject.toml`'s
+dependencies with `make lock`. Postgres is pinned to a specific image
+digest in `docker-compose.yml` (not the floating `16` tag) for the same
+reason.
+
 `make demo` needs no real instrument data — it generates its own
 deterministic, synthetic exports for all four connectors
 ([`scripts/generate_sample_data.py`](scripts/generate_sample_data.py)),

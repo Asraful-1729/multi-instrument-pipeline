@@ -525,3 +525,28 @@ next stage needs to know)_
 - 6.4 (2026-08-27): `README.md` — buyer-language problem/guarantee framing, mermaid architecture diagram (every box is real, tested code, cross-checked against what's actually built), exact `make install && make demo` commands, links to all three ADRs + `docs/schema_decisions.md`, and a "Known, deliberate gaps" section listing the three tracked follow-ups up front.
 - 6.5 (2026-08-27): `make security` / CI `security` job running `pip-audit`. Running it for real (not just wiring it and assuming clean) found 8 actual known vulnerabilities: `pytest==8.4.1` and 4 CVEs in a never-explicitly-pinned `setuptools==65.5.0` bundled by plain `venv` creation. Fixed: `pytest` bumped to `9.0.3` (full 130-test suite re-verified passing, no breakage from the major-version jump), `[build-system]` setuptools floor raised to `>=78.1.1`. Re-ran `pip-audit` clean before wiring into CI. Full suite still 130 tests, 97.71% coverage.
 - 6.6 (2026-08-27): `CHANGELOG.md`, version bumped to `1.0.0`. Final fresh (not assumed) re-verification of everything before tagging: `make lint`, `make typecheck`, `make security` — all clean; `make test` — 130 passed, 97.71% coverage; `make demo` — full pipeline end to end against synthetic data, correct report output. **All six stages of `docs/BUILD_PLAN.md` complete. `v1.0.0` tagged.**
+
+## Post-1.0.0 hardening
+
+- **Reproducibility** (2026-08-27, user-requested follow-up): `pyproject.toml`'s
+  `==` pins cover direct dependencies exactly, but leave transitive
+  dependencies free to resolve differently over time, and
+  `docker-compose.yml`/CI both used the floating `postgres:16` tag. Closed
+  both gaps: added `requirements-lock.txt` (via `pip-tools`'s
+  `pip-compile --generate-hashes`, `make lock` to regenerate), installed
+  via `make install`/CI with `pip install --require-hashes`. Verified in a
+  completely fresh venv (not just assumed from a successful compile): a
+  hash-verified install, `pip check`, `mypy --strict`, and the full
+  130-test suite all pass identically. Note: `pip-compile`'s own
+  auto-generated header comment claims `--no-index` was used even though
+  it wasn't — confirmed via `-v` that real PyPI resolution happens
+  (`https://pypi.org/simple`, `Collecting <pkg> (from ...)` for every
+  package) — a cosmetic pip-tools quirk in the header text, not a sign the
+  lock was built offline from whatever happened to be cached.
+  `docker-compose.yml` and `.github/workflows/ci.yml`'s `test` job now
+  both pin `postgres@sha256:c1b3783309b6499c795eed7c20135a1a4d25cae1b575c3d52c6f536129a1b109`
+  (PostgreSQL 16.15) instead of `postgres:16`. Re-verified `make lint`,
+  `typecheck`, `security`, `test`, and `demo` all green against the
+  rebuilt, locked `.venv` and the digest-pinned Postgres. Folded
+  `pre-commit` and `pip-tools` themselves into the locked `dev` extra too
+  (previously an unlocked, separate install step). `v1.0.1` tagged.
