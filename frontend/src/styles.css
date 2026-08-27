@@ -1,10 +1,35 @@
+/* Palette: dataviz skill reference palette (references/palette.md).
+   Status colors are fixed (never themed) and reserved for run status only. */
 :root {
-  --text: #1a1a1a;
-  --bg: #ffffff;
-  --border: #e2e2e2;
-  --accent: #2f6fed;
-  --danger: #d1373f;
   color-scheme: light;
+  --surface: #fcfcfb;
+  --page: #f9f9f7;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --border: #e1e0d9;
+  --border-strong: #c3c2b7;
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-critical: #d03b3b;
+  --accent: #2a78d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #1a1a19;
+    --page: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --border: #2c2c2a;
+    --border-strong: #383835;
+    --status-good: #0ca30c;
+    --status-warning: #fab219;
+    --status-critical: #d03b3b;
+    --accent: #3987e5;
+  }
 }
 
 * {
@@ -18,19 +43,65 @@ body {
     -apple-system,
     'Segoe UI',
     sans-serif;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--text-primary);
+  background: var(--page);
 }
 
 main {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 2rem 1.5rem;
+  padding: 2rem 1.5rem 4rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin-bottom: 0.25rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.75rem;
+}
+
+section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+/* Stat tile (dataviz skill: value + label, the figure contract) */
+.stat-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.stat-tile {
+  flex: 1 1 160px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.stat-tile__value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.stat-tile__label {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
 }
 
 table {
   border-collapse: collapse;
   width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 th,
@@ -38,9 +109,97 @@ td {
   border: 1px solid var(--border);
   padding: 0.4rem 0.6rem;
   text-align: left;
+  font-size: 0.9rem;
 }
 
+th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}
+
+caption {
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  margin-bottom: 0.4rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Status pill: icon + label, never color alone (dataviz skill status rule) */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.status-pill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.status-pill--success::before {
+  background: var(--status-good);
+}
+
+.status-pill--failed::before {
+  background: var(--status-critical);
+}
+
+.status-pill--running::before {
+  background: var(--status-warning);
+}
+
+label {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+select,
 button {
   font: inherit;
   cursor: pointer;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.danger {
+  border-color: var(--status-critical);
+  color: var(--status-critical);
+  background: transparent;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.error-banner {
+  border: 1px solid var(--status-critical);
+  color: var(--status-critical);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.muted {
+  color: var(--text-muted);
 }

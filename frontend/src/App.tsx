@@ -1,10 +1,21 @@
-// Scaffold only (BUILD_PLAN task 7.4) — real views (Overview stats, Join
-// panel, Dead letters, Run history, Actions panel) land in tasks 7.5/7.6.
+import { useState } from 'react';
+import { DeadLettersTable } from './components/DeadLettersTable';
+import { JoinPanel } from './components/JoinPanel';
+import { OverviewStats } from './components/OverviewStats';
+import { RunHistoryTable } from './components/RunHistoryTable';
+
 function App() {
+  // Bumped by the actions panel (task 7.6) after a successful action, so
+  // every read view re-fetches without a shared store.
+  const [refreshKey] = useState(0);
+
   return (
     <main>
       <h1>Multi-Instrument Pipeline Dashboard</h1>
-      <p>Dashboard views are coming in the next build step.</p>
+      <OverviewStats refreshKey={refreshKey} />
+      <JoinPanel refreshKey={refreshKey} />
+      <RunHistoryTable refreshKey={refreshKey} />
+      <DeadLettersTable refreshKey={refreshKey} />
     </main>
   );
 }

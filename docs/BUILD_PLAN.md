@@ -638,9 +638,32 @@ stage was built from.
       `App.tsx` is a placeholder; real views land in `7.5`. `npm run
       build`/`typecheck`/`lint` all clean; Python suite untouched (145
       tests, 97.99% coverage; `pre-commit run --all-files` green).
-- [ ] `7.5` Frontend read views: per-connector stats/outliers, join panel,
-      dead-letters table, run history. `dataviz` skill loaded before
-      building the stat/table components.
+- [x] `7.5` (2026-08-27) Frontend read views: `OverviewStats` (stat tiles +
+      per-connector table), `JoinPanel` (match-rate tiles + bounded
+      matched/unmatched previews), `DeadLettersTable` (connector filter),
+      `RunHistoryTable` (`StatusPill` — icon + label, never color alone).
+      `dataviz` skill loaded first: status colors come from its fixed,
+      never-themed status palette (good/warning/critical), chart chrome
+      (text/border/surface tokens) from its reference palette — not
+      guessed. Each view is its own `useApi` call (a small generic
+      fetch-on-deps-change hook) so no shared store is needed yet; a
+      `refreshKey` prop threads through every view for `7.6`'s actions
+      panel to trigger a re-fetch. 10 Vitest + Testing Library tests
+      (mocked `api.ts`) covering data rendering, empty states, error
+      states, and the dead-letters filter's re-fetch. `npm run
+      typecheck`/`build`/`lint`/`test` all clean. Manually verified the
+      real API end-to-end against a live backend + Postgres (correct
+      JSON shapes, live data rendering assumptions hold, CORS works for
+      a direct cross-origin call) — **no headless browser is available in
+      this environment, so an actual visual click-through wasn't done
+      here**; that full browser verification is task `7.9`, once Docker
+      wiring exists to serve the whole stack together. Found and fixed
+      two real environment issues while wiring up Vitest, not glossed
+      over: `jsdom@30`'s `undici` dependency needs Node >=22 (`webidl.util
+      .markAsUncloneable` doesn't exist on this Node 20 runtime) — pinned
+      `jsdom@27.4.0` instead; `@testing-library/jest-dom@7.0.1` also
+      requires Node >=22, and `6.10.0` is a broken release per its own
+      npm deprecation notice — pinned the recommended `6.9.1`.
 - [ ] `7.6` Frontend actions panel wired to the backend's action routes,
       with a confirmation dialog before `reset`.
 - [ ] `7.7` Docker wiring: `backend`/`frontend` Dockerfiles (frontend:
