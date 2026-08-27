@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.routes import dead_letters, join, report, runs
+from backend.routes import actions, dead_letters, join, report, runs
 
 # Vite's dev server, and nginx's port in the `webapp` compose profile
 # (see docker-compose.yml) — not "*": this API can trigger real pipeline
@@ -36,6 +36,7 @@ app.include_router(report.router)
 app.include_router(runs.router)
 app.include_router(dead_letters.router)
 app.include_router(join.router)
+app.include_router(actions.router)
 
 
 @app.get("/api/health")

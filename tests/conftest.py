@@ -30,16 +30,7 @@ import psycopg
 import pytest
 
 from pipeline.config import Settings
-from pipeline.db import apply_migrations, get_connection
-
-_ALL_TABLES = (
-    "plate_reader_records",
-    "hplc_records",
-    "flow_cytometry_records",
-    "qpcr_records",
-    "dead_letters",
-    "ingestion_runs",
-)
+from pipeline.db import ALL_DATA_TABLES, apply_migrations, get_connection
 
 
 @pytest.fixture
@@ -59,6 +50,6 @@ def clean_db(pg_conn: psycopg.Connection[Any]) -> psycopg.Connection[Any]:
     that need exact, deterministic counts over the whole table rather than
     scoping by a unique tag."""
     with pg_conn.cursor() as cur:
-        cur.execute(f"TRUNCATE {', '.join(_ALL_TABLES)}")
+        cur.execute(f"TRUNCATE {', '.join(ALL_DATA_TABLES)}")
     pg_conn.commit()
     return pg_conn

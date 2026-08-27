@@ -9,7 +9,7 @@ never re-applied.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import psycopg
 import structlog
@@ -20,6 +20,20 @@ logger = structlog.get_logger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = REPO_ROOT / "db" / "migrations"
+
+# Every table db/migrations/0001_init.sql creates. Single source of truth
+# for "all the data this pipeline has ever loaded" — used by test fixtures
+# that need a full reset (tests/conftest.py's clean_db) and by the
+# dashboard API's destructive reset action (backend/routes/actions.py),
+# so the table list only has to change in one place if the schema grows.
+ALL_DATA_TABLES: Final[tuple[str, ...]] = (
+    "plate_reader_records",
+    "hplc_records",
+    "flow_cytometry_records",
+    "qpcr_records",
+    "dead_letters",
+    "ingestion_runs",
+)
 
 
 def get_connection(settings: Settings | None = None) -> psycopg.Connection[Any]:

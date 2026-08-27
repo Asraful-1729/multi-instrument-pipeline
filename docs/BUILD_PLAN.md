@@ -598,9 +598,32 @@ stage was built from.
       `backend` in the checked package list — pre-commit was reporting
       green without ever having typechecked the new code; fixed both.
       Lock regenerated. Full suite: 141 tests, 97.95% coverage.
-- [ ] `7.3` `backend/` action routes: `POST /api/actions/{migrate,
-      generate-sample-data, run, reset}`. `reset` truncates all 6 tables —
-      a real destructive action, documented as such.
+- [x] `7.3` (2026-08-27) `backend/` action routes: `POST /api/actions/
+      {migrate, generate-sample-data, run, reset}`. `reset` truncates all 6
+      tables — a real destructive action, documented as such. Added
+      `pipeline.db.ALL_DATA_TABLES` (single source of truth for the
+      6-table list, replacing a copy in `tests/conftest.py` that
+      duplicated one already in `data_quality.py`). Each route is a thin
+      wrapper over an already-tested function (`apply_migrations`,
+      `generate_sample_data.generate`, `run_pipeline`, a `TRUNCATE`).
+      Manually smoke-tested end-to-end against a live uvicorn instance
+      (reset → migrate → generate-sample-data → run → report) before
+      writing automated tests, confirming the full cycle produces the
+      exact known-correct demo numbers. Automated tests then caught two
+      real bugs the manual smoke test's happy-path ordering missed: (1)
+      `test_run_action` initially wrote raw data for only one of four
+      connectors, so the other three's freshness checks genuinely failed
+      and retried with real `time.sleep()` (no way to inject a no-op sleep
+      through the HTTP action route) — fixed by using
+      `generate_sample_data.generate()` to populate all four at once; (2)
+      `test_reset_action` read a row count via `clean_db`'s connection
+      without committing — since psycopg3 defaults to `autocommit=False`,
+      this left the connection idle-in-transaction holding a lock that
+      deadlocked the reset action's `TRUNCATE`, called from a separate
+      connection via `get_db()`. Diagnosed by querying `pg_stat_activity`
+      directly against the running container rather than guessing,
+      confirmed the blocked/blocking PIDs, then fixed by committing right
+      after the read. Full suite: 145 tests, 97.99% coverage.
 - [ ] `7.4` `frontend/` (React + TypeScript + Vite) scaffold, API client,
       types. Builds cleanly; `tsc --noEmit` clean.
 - [ ] `7.5` Frontend read views: per-connector stats/outliers, join panel,
