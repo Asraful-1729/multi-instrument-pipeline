@@ -173,6 +173,25 @@ def test_empty_inputs_produce_zero_match_rate_not_a_crash() -> None:
     assert result.qpcr_match_rate == 0.0
 
 
+def test_empty_untyped_side_does_not_crash_on_a_dtype_mismatch() -> None:
+    """Regression test: load_plate_reader_records/load_qpcr_records build
+    an empty DataFrame from bare column names with zero rows to infer real
+    dtypes from (every column comes back Null-typed) — unlike `.clear()`
+    above, which preserves the original dtypes. That Null-vs-Utf8 mismatch
+    against the non-empty side's real `well` column used to make Polars
+    reject the join outright with a SchemaError."""
+    pr = _df([_plate_reader_row("A1")])
+    qp = pl.DataFrame(schema=["sample_id", "ct_value", "target", "well_position", "run_date"])
+
+    result = join_plate_reader_qpcr(pr, qp)
+
+    assert result.matched.height == 0
+    assert result.unmatched_plate_reader.height == 1
+    assert result.unmatched_qpcr.height == 0
+    assert result.plate_reader_match_rate == 0.0
+    assert result.qpcr_match_rate == 0.0
+
+
 def test_matched_columns_disambiguate_shared_envelope_fields() -> None:
     """Both sides' overlapping envelope fields (instrument, operator,
     method, source_file, transform_version, ingested_at) must both survive

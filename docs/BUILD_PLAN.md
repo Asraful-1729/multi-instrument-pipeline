@@ -412,11 +412,35 @@ one-command demo, the doc a non-engineer skims, the receipts that it's real.
       runs every connector → loads → runs the cross-instrument join →
       prints the data-quality report, end to end, against bundled synthetic
       data only). `make demo` is the single command Stage 0's intro promises.
-- [ ] `6.3` `docs/data_quality_report.md` generator
-      (`pipeline/reports/data_quality.py`) — queries the loaded run and
-      emits completeness/outlier/dead-letter-rate stats plus `4.5`'s join
-      match-rate, as Markdown. Generated output, not hand-written prose that
-      goes stale.
+- [x] `6.3` `pipeline/reports/data_quality.py:render_report()` — per-connector
+      records/dead-letters/dead-letter-rate/operator-known-rate,
+      z-score-based outlier count on one representative numeric field per
+      connector, `4.5`'s join match rates, and an ingestion-run history
+      table — all queried live from Postgres, rendered as Markdown.
+      `docs/data_quality_report.md` (the output) is gitignored — it's a
+      snapshot of whatever's currently loaded, and committing it would go
+      stale the moment anyone re-runs the demo, which is exactly what this
+      task's text warns against.
+      **Found and fixed a real, previously-undetected bug while writing the
+      integration test**: `analysis/cross_instrument_join.py`'s
+      `join_plate_reader_qpcr()` crashed with a Polars `SchemaError` when
+      one side, loaded fresh from an empty Postgres table via
+      `load_plate_reader_records`/`load_qpcr_records`, had `Null`-typed
+      columns (no rows to infer real dtypes from) that didn't match the
+      other side's real `Utf8` columns. Stage 4/5's own tests never hit
+      this because they always used `.clear()` on an already-typed
+      DataFrame (which preserves dtypes) or a scenario where the empty
+      side's ingest task was skipped entirely before the join ran. Fixed
+      by short-circuiting the join when either side has zero rows — the
+      correct answer needs no join logic in that case anyway — and added a
+      dedicated regression test reproducing the exact `Null`-vs-`Utf8`
+      shape that used to crash. Also verified the outlier-detection
+      test itself numerically before trusting it: a naive population-stdev
+      z-score is contaminated by the outlier it's trying to detect, so a
+      small sample with one extreme value doesn't reliably clear a 3-sigma
+      threshold — confirmed the actual math with `statistics.pstdev`
+      before writing the assertion, rather than guessing a "should work"
+      dataset.
 - [ ] `6.4` `README.md` — problem framed in buyer language (what breaks
       today without this, what this pipeline guarantees instead), an
       architecture diagram (mermaid is fine), and the exact commands to run
@@ -452,3 +476,4 @@ next stage needs to know)_
 - 4.1–4.5 (2026-08-26): finalized the `4.1` join-key decision in `docs/schema_decisions.md`, correcting an imprecision from Stage 2's version of that note (`instrument` can't be a join/scoping condition — the two connectors' `instrument` values are two different physical devices, never equal). `analysis/cross_instrument_join.py`: `join_plate_reader_qpcr()` (pure Polars, `well_id == well_position` + matching `run_date`, `how="anti"` for both unmatched directions, two independent match rates computed off distinct input rows via `with_row_index` so fan-out doesn't inflate them past 100%), plus `load_plate_reader_records()`/`load_qpcr_records()` to pull real data from Postgres. Promoted the `pg_conn` fixture from `tests/pipeline/conftest.py` to a shared `tests/conftest.py` since `tests/analysis/` needed it too (pytest conftest fixtures don't cross sibling-directory boundaries). `tests/analysis/test_cross_instrument_join.py` (10 tests, all fast/non-integration — the join logic itself has no DB dependency) + `tests/analysis/test_cross_instrument_join_integration.py` (1 test, live Postgres: real connector parse → `pipeline.load` → this join, end to end). Full suite: 84 tests, 96.39% coverage, `analysis/cross_instrument_join.py` at 100%.
 - 5.1–5.5 (2026-08-27): refactored `PARSERS` (connector→parser map) out of `pipeline/cli.py` into public `pipeline/load.py`, so `pipeline/dag.py` could reuse it without a third copy. Added `pipeline/alerting.py` (`send_failure_alert`, stdlib `urllib.request`) and `pipeline/freshness.py` (`check_data_freshness`) first, each independently tested at 100% coverage. **Then actually tried installing `apache-airflow==2.9.3`** (official constraints file) into this project's real `.venv` for task `5.1` — it broke `pydantic`/`pydantic-core` with a hard `ImportError` (confirmed: Airflow's constraints pin `typing-extensions==4.12.2`; `pydantic-core` needs `>=4.14.1`), taking down the whole test suite's collection. Reverted, rebuilt `.venv` clean, documented the incident in `docs/adr/0003-airflow-dependency-scope.md`, and updated `AGENTS.md`'s stack line to match reality. Built `pipeline/dag.py` instead as a framework-agnostic task graph (`Task`/`Dag` with cycle/duplicate/unknown-dep validation, `run_dag()` — dependency-ordered execution, per-task exponential-backoff retries, exactly-once alerting on final failure, no cascade to independent tasks). `build_pipeline_dag()`/`build_pipeline_callables()`/`run_pipeline()` wire up the real 9-task pipeline (freshness → ingest per connector → cross-instrument join). `TaskExecutionError` carries the specific failing file through to the alert without coupling the generic engine to per-connector business logic. 29 new tests across `test_dag.py` (structure, retry/backoff/skip/alert-once, two live-Postgres chaos tests satisfying `5.5` literally, an end-to-end `run_pipeline()` test) — `pipeline/dag.py` at 100% coverage. Full suite: 112 tests, 97.32% coverage. **Stage 5 complete.**
 - 6.1 (2026-08-27): `scripts/generate_sample_data.py` — deterministic synthetic exports for all four connectors, verified against every real parser (exact record/dead-letter counts asserted, not just "it ran"). Removed the two unused binary `.fcs` files (were never git-tracked). Added `scripts` to setuptools/mypy/coverage/ruff config alongside `connectors`/`pipeline`/`analysis`. **Found and fixed a real CI bug**: `typecheck` job installed only bare `mypy`, so every CI run since Stage 3's `plugins = ["pydantic.mypy"]` addition (commit `ebc232e`) has been failing with a plugin-import error — reproduced in an isolated venv, fixed to `pip install -e ".[dev]"` first, re-verified. 9 new tests, `scripts/generate_sample_data.py` at 100% coverage. Full suite: 121 tests, 97.45% coverage.
+- 6.3 (2026-08-27): `pipeline/reports/data_quality.py:render_report()` — per-connector completeness/dead-letter-rate/outlier stats, `4.5`'s join match rates, ingestion-run history, all queried live from Postgres. `docs/data_quality_report.md` gitignored (a snapshot, not a repo fact). **Found and fixed a real bug**: the cross-instrument join crashed with a Polars `SchemaError` on an empty-but-`Null`-typed side loaded fresh from Postgres — Stage 4/5's tests never hit this exact shape. Fixed by short-circuiting the join for a zero-row side; added a regression test reproducing the exact crash. Also numerically verified the outlier-detection test's dataset with `statistics.pstdev` before trusting it — a naive small-sample z-score is contaminated by the very outlier it's supposed to catch. 6 new tests, `pipeline/reports/data_quality.py` at 100% coverage. Full suite: 128 tests, 97.68% coverage.

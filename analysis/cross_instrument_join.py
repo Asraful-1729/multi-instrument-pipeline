@@ -84,7 +84,29 @@ def join_plate_reader_qpcr(plate_reader: pl.DataFrame, qpcr: pl.DataFrame) -> Jo
     resolved by suffixing qpcr's copies with `_qpcr` in `matched`;
     plate_reader's copies are left unsuffixed. `well_id`/`well_position`
     are both renamed to `well` (the join key) in every returned DataFrame.
+
+    An empty side is handled without going through Polars' join at all:
+    `load_plate_reader_records`/`load_qpcr_records` build an empty
+    DataFrame from bare column names with no rows to infer real dtypes
+    from (every column comes back `Null`-typed), which would make Polars
+    reject the join outright on a dtype mismatch against the other side's
+    real (e.g. `Utf8`) columns — even though the actual answer requires no
+    join logic: if one side has zero rows, everything on the other side is
+    definitionally unmatched.
     """
+    if plate_reader.height == 0 or qpcr.height == 0:
+        unmatched_pr = (
+            plate_reader.rename({"well_id": "well"}) if plate_reader.height else plate_reader
+        )
+        unmatched_qp = qpcr.rename({"well_position": "well"}) if qpcr.height else qpcr
+        return JoinResult(
+            matched=pl.DataFrame(),
+            unmatched_plate_reader=unmatched_pr,
+            unmatched_qpcr=unmatched_qp,
+            plate_reader_match_rate=0.0,
+            qpcr_match_rate=0.0,
+        )
+
     pr = plate_reader.with_row_index("_pr_row").rename({"well_id": "well"})
     qp = qpcr.with_row_index("_qp_row").rename({"well_position": "well"})
 
