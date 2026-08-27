@@ -457,10 +457,21 @@ one-command demo, the doc a non-engineer skims, the receipts that it's real.
       threshold — confirmed the actual math with `statistics.pstdev`
       before writing the assertion, rather than guessing a "should work"
       dataset.
-- [ ] `6.4` `README.md` — problem framed in buyer language (what breaks
-      today without this, what this pipeline guarantees instead), an
-      architecture diagram (mermaid is fine), and the exact commands to run
-      `make demo` locally. Links out to the ADRs instead of restating them.
+- [x] `6.4` `README.md` — "what breaks today without this" /
+      "what this pipeline guarantees instead," paired point-by-point (no
+      shared schema / silent data loss / scary re-runs / no audit trail /
+      nobody notices a missing run → the five things this pipeline actually
+      built to answer each one). Mermaid architecture diagram covering the
+      real, tested pipeline (connectors → dead-letters/schema → load
+      → Postgres+Parquet → cross-instrument join → data-quality report,
+      with `pipeline.dag` orchestrating). Exact `make install && make demo`
+      commands, matching what was actually run and verified in `6.2`, not
+      restated from memory. Links to all three ADRs and
+      `docs/schema_decisions.md` instead of restating their content, plus a
+      "Known, deliberate gaps" section surfacing the three tracked
+      follow-ups (row-number lineage, join's `run_date`-only scoping,
+      no live orchestrator) so a reviewer finds them here first, not by
+      discovering them independently.
 - [ ] `6.5` Dependency vulnerability scan (`pip-audit` or equivalent) as a CI
       job — flag known CVEs in pinned dependencies before a client's
       security review does.
@@ -494,3 +505,4 @@ next stage needs to know)_
 - 6.1 (2026-08-27): `scripts/generate_sample_data.py` — deterministic synthetic exports for all four connectors, verified against every real parser (exact record/dead-letter counts asserted, not just "it ran"). Removed the two unused binary `.fcs` files (were never git-tracked). Added `scripts` to setuptools/mypy/coverage/ruff config alongside `connectors`/`pipeline`/`analysis`. **Found and fixed a real CI bug**: `typecheck` job installed only bare `mypy`, so every CI run since Stage 3's `plugins = ["pydantic.mypy"]` addition (commit `ebc232e`) has been failing with a plugin-import error — reproduced in an isolated venv, fixed to `pip install -e ".[dev]"` first, re-verified. 9 new tests, `scripts/generate_sample_data.py` at 100% coverage. Full suite: 121 tests, 97.45% coverage.
 - 6.3 (2026-08-27): `pipeline/reports/data_quality.py:render_report()` — per-connector completeness/dead-letter-rate/outlier stats, `4.5`'s join match rates, ingestion-run history, all queried live from Postgres. `docs/data_quality_report.md` gitignored (a snapshot, not a repo fact). **Found and fixed a real bug**: the cross-instrument join crashed with a Polars `SchemaError` on an empty-but-`Null`-typed side loaded fresh from Postgres — Stage 4/5's tests never hit this exact shape. Fixed by short-circuiting the join for a zero-row side; added a regression test reproducing the exact crash. Also numerically verified the outlier-detection test's dataset with `statistics.pstdev` before trusting it — a naive small-sample z-score is contaminated by the very outlier it's supposed to catch. 6 new tests, `pipeline/reports/data_quality.py` at 100% coverage. Full suite: 128 tests, 97.68% coverage.
 - 6.2 (2026-08-27): added `python -m pipeline run` (`pipeline/cli.py`) wiring the CLI to `pipeline.dag.run_pipeline()` — logs each task's outcome, exits non-zero on any task failure. 4 new tests. `Makefile` (`install`/`up`/`down`/`lint`/`typecheck`/`test`/`demo`/`clean`). `demo` resets the Postgres volume before running — confirmed necessary by actually running it twice unreset first and watching the join match rate come out diluted by prior history, then fixing it and re-verifying byte-identical report output on two consecutive clean runs. Full suite: 130 tests, 97.71% coverage. **Stage 6 acceptance criterion's core promise (clone, run one command, see the whole pipeline work) verified end-to-end, twice.**
+- 6.4 (2026-08-27): `README.md` — buyer-language problem/guarantee framing, mermaid architecture diagram (every box is real, tested code, cross-checked against what's actually built), exact `make install && make demo` commands, links to all three ADRs + `docs/schema_decisions.md`, and a "Known, deliberate gaps" section listing the three tracked follow-ups up front.
