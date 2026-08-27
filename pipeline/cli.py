@@ -14,6 +14,7 @@ from pathlib import Path
 import structlog
 
 from pipeline.config import Settings
+from pipeline.dag import run_pipeline
 from pipeline.db import apply_migrations, get_connection
 from pipeline.load import PARSERS, load_parse_result
 
@@ -36,6 +37,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "connector", choices=sorted(PARSERS), help="Which connector to parse the file with."
     )
     load_parser.add_argument("path", type=Path, help="Path to the raw source file.")
+
+    subparsers.add_parser(
+        "run",
+        help=(
+            "Run the full pipeline DAG (freshness -> ingest every connector's "
+            "raw-data directory -> cross-instrument join). See pipeline/dag.py."
+        ),
+    )
 
     return parser
 
@@ -89,12 +98,25 @@ def _cmd_load(connector: str, path: Path) -> int:
     return 0
 
 
+def _cmd_run() -> int:
+    result = run_pipeline()
+    for task_result in result.task_results:
+        log = logger.bind(task_id=task_result.task_id, attempts=task_result.attempts)
+        if task_result.succeeded:
+            log.info("task_succeeded")
+        else:
+            log.error("task_failed", error=task_result.error)
+    return 0 if result.succeeded else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
     if args.command == "migrate":
         return _cmd_migrate()
+    if args.command == "run":
+        return _cmd_run()
     return _cmd_load(args.connector, args.path)
 
 

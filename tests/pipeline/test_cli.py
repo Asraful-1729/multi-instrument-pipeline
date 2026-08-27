@@ -12,6 +12,7 @@ import pytest
 
 from pipeline.cli import main
 from pipeline.db import get_connection
+from scripts.generate_sample_data import generate
 
 
 def _unique_source_file(tmp_path: Path, name: str) -> Path:
@@ -91,4 +92,37 @@ def test_load_command_failure_exits_nonzero_and_does_not_raise(
     csv_path.write_text("sample_id,target\nS1,GAPDH\n")
 
     exit_code = main(["load", "qpcr", str(csv_path)])
+    assert exit_code == 1
+
+
+@pytest.mark.integration
+def test_run_command_executes_the_full_pipeline_dag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_dir = tmp_path / "raw"
+    generate(raw_dir)
+    monkeypatch.setenv("RAW_DATA_DIR", str(raw_dir))
+    monkeypatch.setenv("PROCESSED_DATA_DIR", str(tmp_path / "processed"))
+    monkeypatch.setenv("DATA_FRESHNESS_SLA_HOURS", "1000000")
+
+    exit_code = main(["run"])
+
+    assert exit_code == 0
+
+
+@pytest.mark.integration
+def test_run_command_exits_nonzero_when_a_task_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_dir = tmp_path / "raw"
+    for connector in ("plate_reader", "hplc", "flow_cytometry", "qpcr"):
+        (raw_dir / connector).mkdir(parents=True)
+    # qpcr file missing its required 'ct' column -> ingest_qpcr fails.
+    (raw_dir / "qpcr" / "bad.csv").write_text("sample_id,target\nS1,GAPDH\n")
+    monkeypatch.setenv("RAW_DATA_DIR", str(raw_dir))
+    monkeypatch.setenv("PROCESSED_DATA_DIR", str(tmp_path / "processed"))
+    monkeypatch.setenv("DATA_FRESHNESS_SLA_HOURS", "1000000")
+
+    exit_code = main(["run"])
+
     assert exit_code == 1
